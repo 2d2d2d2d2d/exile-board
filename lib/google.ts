@@ -98,22 +98,47 @@ export async function exchangeGoogleCode(code: string): Promise<GoogleProfile | 
       grant_type: "authorization_code",
     }).toString(),
   });
-  if (!tokenRes.ok) return null;
+  if (!tokenRes.ok) {
+    // Log status + Google's error code only — never the code or client secret.
+    let googleError = "unknown";
+    try {
+      const body = (await tokenRes.json()) as { error?: string };
+      if (body.error) googleError = body.error;
+    } catch {
+      // non-JSON error body; status alone is still useful
+    }
+    console.error(
+      `google token exchange failed: status=${tokenRes.status} error=${googleError}`,
+    );
+    return null;
+  }
   const token = (await tokenRes.json()) as { access_token?: string };
-  if (!token.access_token) return null;
+  if (!token.access_token) {
+    console.error("google token exchange failed: no access_token in response");
+    return null;
+  }
 
   const profileRes = await fetch(GOOGLE_USERINFO_ENDPOINT, {
     headers: { Authorization: `Bearer ${token.access_token}` },
   });
-  if (!profileRes.ok) return null;
+  if (!profileRes.ok) {
+    console.error(`google userinfo failed: status=${profileRes.status}`);
+    return null;
+  }
   const profile = (await profileRes.json()) as {
     sub?: string;
     name?: string;
     email?: string;
     email_verified?: boolean;
   };
-  if (!profile.sub) return null;
-  if (profile.email_verified === false) return null;
+  if (!profile.sub) {
+    console.error("google userinfo failed: missing sub claim");
+    return null;
+  }
+  if (profile.email_verified === false) {
+    console.error("google userinfo rejected: email not verified");
+    return null;
+  }
 
   const emailLocalPart = profile.email?.split("@")[0]?.trim();
   return {

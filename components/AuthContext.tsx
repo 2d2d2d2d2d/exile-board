@@ -34,6 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [googleLoginConfigured, setGoogleLoginConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [authNoticeKind, setAuthNoticeKind] = useState<"success" | "error" | null>(null);
+  const [authNoticeReason, setAuthNoticeReason] = useState<string | null>(null);
   const [loginPromptOpen, setLoginPromptOpen] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -69,8 +70,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       auth === "google-not-configured"
     ) {
       setAuthNoticeKind("error");
+      // Allowlist only, so arbitrary URL text never lands in the banner.
+      const reason = params.get("reason");
+      if (reason && ["state", "code", "exchange", "upsert"].includes(reason)) {
+        setAuthNoticeReason(reason);
+      }
     }
     params.delete("auth");
+    params.delete("reason");
     const query = params.toString();
     window.history.replaceState(
       null,
@@ -90,7 +97,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       : authNoticeKind === "error"
         ? {
             kind: "error" as const,
-            message: "Sign-in didn't complete — please try again.",
+            message: authNoticeReason
+              ? `Sign-in didn't complete (reason: ${authNoticeReason}) — please try again.`
+              : "Sign-in didn't complete — please try again.",
           }
         : null;
 
@@ -123,7 +132,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         googleLoginConfigured,
         loading,
         authNotice,
-        dismissAuthNotice: () => setAuthNoticeKind(null),
+        dismissAuthNotice: () => {
+          setAuthNoticeKind(null);
+          setAuthNoticeReason(null);
+        },
         loginPromptOpen,
         requireLogin,
         closeLoginPrompt: () => setLoginPromptOpen(false),
