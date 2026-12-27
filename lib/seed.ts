@@ -157,6 +157,10 @@ export function seedPosts(): Post[] {
       removed: false,
       myVote: null,
       isSample: true,
+      // Demo samples are invented, not community-sourced: never seeded,
+      // no source threads.
+      isSeeded: false,
+      sources: [],
     };
   });
 }

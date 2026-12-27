@@ -18,6 +18,19 @@ export type VoteKind = "affected" | "cant_reproduce" | "support" | "oppose";
 
 export type SortMode = "trending" | "top-week" | "top-all" | "new";
 
+/**
+ * A community thread (Reddit / official forum) this card was sourced from
+ * or later linked to. Engagement is display context only — it never counts
+ * as votes on this board.
+ */
+export interface PostSource {
+  source: "reddit" | "forum" | "manual";
+  url: string;
+  title: string | null;
+  author: string | null;
+  engagement: Record<string, unknown>;
+}
+
 export interface Post {
   id: string;
   game: Game;
@@ -40,6 +53,10 @@ export interface Post {
   myVote: VoteKind | null;
   /** True for seeded demo/sample rows. Never set for real user posts. */
   isSample?: boolean;
+  /** True for cards created by community ingestion (curated from source threads). */
+  isSeeded?: boolean;
+  /** Linked community threads, most-engaged first. Absent/empty for user posts. */
+  sources?: PostSource[];
 }
 
 export interface SessionUser {

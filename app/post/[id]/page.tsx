@@ -5,8 +5,26 @@ import { VoteButtons } from "@/components/VoteButtons";
 import { CATEGORY_LABELS, STATUS_LABELS } from "@/lib/constants";
 import { getSessionUser } from "@/lib/session";
 import { getPost } from "@/lib/store";
+import type { PostSource } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+const SOURCE_LABELS: Record<PostSource["source"], string> = {
+  reddit: "Reddit",
+  forum: "Official forum",
+  manual: "Community",
+};
+
+function engagementBits(source: PostSource): string[] {
+  const bits: string[] = [];
+  for (const key of ["replies", "views", "score", "comments"] as const) {
+    const value = source.engagement[key];
+    if (typeof value === "number" && Number.isFinite(value)) {
+      bits.push(`${value.toLocaleString()} ${key}`);
+    }
+  }
+  return bits;
+}
 
 export default async function PostPage(ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -24,6 +42,7 @@ export default async function PostPage(ctx: { params: Promise<{ id: string }> })
         <span className={`badge badge-cat-${post.category}`}>{CATEGORY_LABELS[post.category]}</span>
         <span className={`badge badge-status-${post.status}`}>{STATUS_LABELS[post.status]}</span>
         {post.isSample && <span className="badge">sample data</span>}
+        {post.isSeeded && <span className="badge badge-seeded">Community-sourced</span>}
         {post.tags.map((t) => (
           <span key={t} className="tag">
             {t}
@@ -56,6 +75,36 @@ export default async function PostPage(ctx: { params: Promise<{ id: string }> })
         <p className="muted">
           {post.supportCount.toLocaleString()} support · {post.opposeCount.toLocaleString()} oppose.
         </p>
+      )}
+      {(post.sources?.length ?? 0) > 0 && (
+        <section className="sources-section">
+          <h2>
+            Reported in {post.sources!.length} community thread
+            {post.sources!.length === 1 ? "" : "s"}
+          </h2>
+          <ul className="source-list">
+            {post.sources!.map((source) => {
+              const bits = engagementBits(source);
+              return (
+                <li key={`${source.source}:${source.url}`} className="source-item">
+                  <span className="badge badge-sources">{SOURCE_LABELS[source.source]}</span>{" "}
+                  <a href={source.url} target="_blank" rel="noreferrer">
+                    {source.title || source.url}
+                  </a>
+                  {(source.author || bits.length > 0) && (
+                    <span className="muted">
+                      {source.author ? ` · ${source.author}` : ""}
+                      {bits.length > 0 ? ` · ${bits.join(" · ")}` : ""}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="muted">
+            Engagement on source threads is shown for context and does not count as votes here.
+          </p>
+        </section>
       )}
       <PostActions post={post} />
     </article>

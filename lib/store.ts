@@ -5,7 +5,7 @@ import { seedPosts } from "./seed";
 import { similarityScore, SIMILAR_THRESHOLD } from "./similarity";
 import { sortPosts } from "./ranking";
 import type {
-  Category, Game, Post, PostStatus, SessionUser, SimilarPost, SortMode, VoteKind,
+  Category, Game, Post, PostSource, PostStatus, SessionUser, SimilarPost, SortMode, VoteKind,
 } from "./types";
 
 /**
@@ -80,6 +80,19 @@ interface PostRow {
   created_at: string;
   author: { display_name: string } | null;
   post_tags: { tags: { name: string } | null }[] | null;
+  // Ingestion columns (migration 0005). Optional: absent on the legacy
+  // select used when that migration has not been applied yet.
+  is_seeded?: boolean | null;
+  post_sources?:
+    | {
+        source: string;
+        url: string;
+        title: string | null;
+        author: string | null;
+        engagement: Record<string, unknown> | null;
+        last_seen_at: string | null;
+      }[]
+    | null;
 }
 
 // Embeds name their FK explicitly: a bare users(...) is ambiguous to
@@ -87,8 +100,57 @@ interface PostRow {
 // votes/follows/reports junction paths ("more than one relationship was
 // found for 'posts' and 'users'"). FK names are Postgres defaults from
 // migration 0001 (table_column_fkey).
-const POST_SELECT =
+const POST_SELECT_LEGACY =
   "id,game,category,title,description,status,author_id,patch_label,affected_count,cant_reproduce_count,support_count,oppose_count,duplicate_of,removed,created_at,author:users!posts_author_id_fkey(display_name),post_tags!post_tags_post_id_fkey(tags!post_tags_tag_id_fkey(name))";
+
+// Adds ingestion fields (migration 0005): posts.is_seeded + the
+// post_sources embed (FK post_sources.post_id -> posts, Postgres default
+// name post_sources_post_id_fkey, same table_column_fkey convention).
+const POST_SELECT =
+  "id,game,category,title,description,status,author_id,patch_label,affected_count,cant_reproduce_count,support_count,oppose_count,duplicate_of,removed,created_at,is_seeded,author:users!posts_author_id_fkey(display_name),post_tags!post_tags_post_id_fkey(tags!post_tags_tag_id_fkey(name)),post_sources!post_sources_post_id_fkey(source,url,title,author,engagement,last_seen_at)";
+
+interface PostSelectResult {
+  data: unknown;
+  error: { message: string } | null;
+}
+
+/**
+ * Run a posts query with the ingestion-aware select, falling back to the
+ * legacy select when migration 0005 has not been applied yet. Without this,
+ * deploying this code before the migration would break ALL post listing
+ * (unknown is_seeded column / post_sources relationship). Any other error
+ * is returned as-is for the caller to throw on.
+ */
+async function fetchPosts(
+  run: (select: string) => Promise<PostSelectResult>,
+): Promise<PostSelectResult> {
+  const first = await run(POST_SELECT);
+  if (!first.error) return first;
+  if (!/is_seeded|post_sources|relationship/i.test(first.error.message)) return first;
+  return run(POST_SELECT_LEGACY);
+}
+
+function sourceEngagementRank(engagement: Record<string, unknown>): number {
+  for (const key of ["replies", "score", "comments", "views"]) {
+    const value = engagement[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return -1;
+}
+
+function rowSources(row: PostRow): PostSource[] {
+  return (row.post_sources ?? [])
+    .map((s) => ({
+      source: (s.source === "reddit" || s.source === "forum"
+        ? s.source
+        : "manual") as PostSource["source"],
+      url: s.url,
+      title: s.title ?? null,
+      author: s.author ?? null,
+      engagement: s.engagement ?? {},
+    }))
+    .sort((a, b) => sourceEngagementRank(b.engagement) - sourceEngagementRank(a.engagement));
+}
 
 function rowToPost(row: PostRow, myVote: VoteKind | null): Post {
   return {
@@ -110,6 +172,8 @@ function rowToPost(row: PostRow, myVote: VoteKind | null): Post {
     duplicateOf: row.duplicate_of,
     removed: row.removed,
     myVote,
+    isSeeded: Boolean(row.is_seeded),
+    sources: rowSources(row),
   };
 }
 
@@ -133,13 +197,16 @@ export async function listPosts(query: ListQuery, user: SessionUser | null): Pro
       .map((p) => withMyVote(p, user, state.votes));
   } else {
     const sb = getSupabase()!;
-    const { data, error } = await sb
-      .from("posts")
-      .select(POST_SELECT)
-      .eq("game", query.game)
-      .eq("removed", false)
-      .order("created_at", { ascending: false })
-      .limit(500);
+    const { data, error } = await fetchPosts(async (select) => {
+      const result = await sb
+        .from("posts")
+        .select(select)
+        .eq("game", query.game)
+        .eq("removed", false)
+        .order("created_at", { ascending: false })
+        .limit(500);
+      return { data: result.data, error: result.error };
+    });
     if (error) throw new Error(`Failed to list posts: ${error.message}`);
     const votes = await myVotesMap(user);
     posts = ((data ?? []) as unknown as PostRow[]).map((r) => rowToPost(r, votes.get(r.id) ?? null));
@@ -166,12 +233,15 @@ export async function getPost(id: string, user: SessionUser | null): Promise<Pos
     return post ? withMyVote(post, user, state.votes) : null;
   }
   const sb = getSupabase()!;
-  const { data, error } = await sb
-    .from("posts")
-    .select(POST_SELECT)
-    .eq("id", id)
-    .eq("removed", false)
-    .maybeSingle();
+  const { data, error } = await fetchPosts(async (select) => {
+    const result = await sb
+      .from("posts")
+      .select(select)
+      .eq("id", id)
+      .eq("removed", false)
+      .maybeSingle();
+    return { data: result.data, error: result.error };
+  });
   if (error) throw new Error(`Failed to load post: ${error.message}`);
   if (!data) return null;
   const votes = await myVotesMap(user);
@@ -200,6 +270,8 @@ export async function createPost(input: CreatePostInput, user: SessionUser): Pro
       duplicateOf: null,
       removed: false,
       myVote: null,
+      isSeeded: false,
+      sources: [],
     };
     state.posts.unshift(post);
     return post;

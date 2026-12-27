@@ -157,6 +157,12 @@ export function Board({ initialPosts }: { initialPosts: Post[] }) {
                 <span className={`badge badge-cat-${post.category}`}>{CATEGORY_LABELS[post.category]}</span>
                 <span className={`badge badge-status-${post.status}`}>{STATUS_LABELS[post.status]}</span>
                 {post.isSample && <span className="badge">sample</span>}
+                {post.isSeeded && <span className="badge badge-seeded">Community-sourced</span>}
+                {(post.sources?.length ?? 0) > 0 && (
+                  <span className="badge badge-sources">
+                    {post.sources!.length} community thread{post.sources!.length === 1 ? "" : "s"}
+                  </span>
+                )}
                 {post.tags.map((t) => (
                   <span key={t} className="tag">
                     {t}

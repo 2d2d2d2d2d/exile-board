@@ -82,11 +82,19 @@ Each from 1-3 real threads, original wording, sources linked, categories/tags
 set. This doubles as the dedupe test set: run the matcher over the seed
 sources and confirm same-issue threads cluster.
 
-## Open decisions
+## Decisions (Keaton, 2026-12-27) + implementation status
 
-1. Review queue first (recommended) vs auto-publish high-engagement.
-2. AI use: lexical-only dedupe (current stance) vs LLM judge only for the
-   0.55-0.85 ambiguous band + category classification of Reddit posts.
-3. Reddit route: manual/agent curation now; revisit if API/Devvit opens.
-4. Engagement display: show "also reported in N threads" + top source links;
-   never seed vote counts.
+1. Review queue first; no auto-publish in v1. **Built.**
+2. AI judge allowed for the 0.55-0.85 ambiguous band only (auto-link at
+   >=0.8 confidence; verdict stored for the reviewer either way). Optional
+   via AI_JUDGE_* env; without a key, ambiguous items queue untouched.
+   **Built.**
+3. Reddit route: curated import via POST /api/admin/import; bulk seed via
+   POST /api/admin/seed (dedupe-checked). **Built.**
+4. Engagement display: "Reported in N community threads" + source links;
+   never seed vote counts. **Built.**
+5. Forum boards verified live 2026-12-27: PoE2 EA Feedback 2213, EA Bug
+   Reports 2214, PoE1 Feedback slug "feedback", Bug Reports "bug-reports".
+   Daily Vercel cron 14:00 UTC, 2 pages/board, CRON_SECRET auth. **Built.**
+   Remaining: apply migration 0005, set CRON_SECRET (+ optional AI_JUDGE
+   key), deploy, curate the first seed batch.

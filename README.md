@@ -37,7 +37,8 @@ npm run dev        # http://localhost:3000
 2. Open **SQL Editor**, paste the contents of
    `supabase/migrations/0001_init.sql`, and run it. Then run
    `supabase/migrations/0002_google_identity.sql` (allows the `google`
-   identity provider), then `supabase/migrations/0003_remove_steam_add_reddit.sql`
+   identity provider), then `supabase/migrations/0003_remove_steam_add_reddit.sql,
+                      0004_email_identity.sql, 0005_ingestion.sql`
    (providers become google/poe/reddit; drops the old Steam id column), then
    `supabase/migrations/0004_email_identity.sql` (adds the `email` provider
    for email+password accounts).
@@ -191,6 +192,43 @@ the registered domain, and linking the PoE identity to the existing user row
 via the `identities` table so votes never double-count. `/api/auth/poe`
 currently returns 501 with an explanation.
 
+### 9. Community ingestion (seed + daily cron)
+
+Real community issues are imported into a staging table, deduplicated
+against existing cards, and reviewed by an admin before anything new is
+published — the pipeline **never auto-publishes** and source engagement
+(Reddit score, forum replies/views) **never becomes votes**. Full design:
+`docs/ingestion-design.md`. Requires migration
+`supabase/migrations/0005_ingestion.sql`.
+
+- **Daily cron:** `vercel.json` schedules `GET /api/cron/ingest` at
+  14:00 UTC. It politely fetches the first 2 listing pages of four official
+  forum boards (PoE2 Early Access Feedback `2213`, EA Bug Reports `2214`,
+  PoE1 Feedback `feedback`, PoE1 Bug Reports `bug-reports`; descriptive
+  User-Agent, >=1s between requests, sticky/staff threads skipped). Auth:
+  `Authorization: Bearer $CRON_SECRET` (set `CRON_SECRET` in Vercel) or a
+  signed-in admin session.
+- **Dedupe:** exact source match refreshes engagement only. Lexical score
+  (trigram/full-text RPC + token Jaccard) >= 0.85 auto-links the thread as
+  another source on the existing card; 0.55-0.85 is ambiguous — if
+  `AI_JUDGE_API_KEY` is set, an OpenAI-compatible model judges same-issue
+  (auto-link only at >=0.8 confidence), otherwise it waits in the queue;
+  below 0.55 queues as a new-card candidate. Same-batch duplicates cluster
+  onto one outcome.
+- **Review queue:** `/admin/queue` (admin only) — approve as new seeded
+  card (editable title/description/category/tags), link to the candidate
+  card, or reject.
+- **Reddit / curated import:** Reddit's API and RSS are closed to new
+  apps, so curated items enter via `POST /api/admin/import`
+  (`{items:[{source,externalId,url,title,bodyExcerpt,author,game,category,engagement}]}`,
+  admin session) and run through the same pipeline. Bulk seeding with
+  pre-written cards: `POST /api/admin/seed`
+  (`{cards:[{game,category,title,description,tags,sources:[...]}]}`) —
+  still dedupe-checked; a >=0.85 title match links sources to the existing
+  card instead of creating a duplicate.
+- Seeded cards show a "Community-sourced" badge and their source threads
+  ("Reported in N community threads") on the post page.
+
 ## How ranking works
 
 - **Bugs:** affected count ("I have this too"), slightly dampened by
@@ -215,7 +253,8 @@ lib/                  types, constants, similarity, ranking, seed (sample
                       data), store (demo + Supabase data layer), session,
                       google, reddit, poe (placeholder), env, ratelimit
 supabase/migrations/  0001_init.sql, 0002_google_identity.sql,
-                      0003_remove_steam_add_reddit.sql
+                      0003_remove_steam_add_reddit.sql,
+                      0004_email_identity.sql, 0005_ingestion.sql
 ```
 
 ## Known limitations (MVP)
