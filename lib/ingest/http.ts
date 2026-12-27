@@ -1,0 +1,56 @@
+import { NextResponse } from "next/server";
+import { isDemoMode } from "../env";
+import { getSessionUser } from "../session";
+import type { SessionUser } from "../types";
+import { IngestError, NotConfiguredError } from "./types";
+
+/** Shared guards/response helpers so the ingest routes stay thin. */
+
+export type AdminGuard = { user: SessionUser } | { error: NextResponse };
+
+/**
+ * Admin-only gate for ingestion endpoints:
+ * demo mode (or a demo session) -> 503 not_configured, no session -> 401,
+ * signed-in non-admin -> 403.
+ */
+export async function adminGuard(): Promise<AdminGuard> {
+  if (isDemoMode()) {
+    return { error: NextResponse.json({ error: "not_configured" }, { status: 503 }) };
+  }
+  const user = await getSessionUser();
+  if (!user) {
+    return { error: NextResponse.json({ error: "Sign in required" }, { status: 401 }) };
+  }
+  if (!user.isAdmin) {
+    return { error: NextResponse.json({ error: "Admin only" }, { status: 403 }) };
+  }
+  if (user.isDemo) {
+    // Demo sessions have no users row; seeded cards need a real author.
+    return { error: NextResponse.json({ error: "not_configured" }, { status: 503 }) };
+  }
+  return { user };
+}
+
+export async function readJsonBody(req: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body = (await req.json()) as unknown;
+    return typeof body === "object" && body !== null
+      ? (body as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function ingestErrorResponse(err: unknown, fallback: string): NextResponse {
+  if (err instanceof NotConfiguredError) {
+    return NextResponse.json({ error: "not_configured" }, { status: 503 });
+  }
+  if (err instanceof IngestError) {
+    return NextResponse.json({ error: err.message }, { status: err.status });
+  }
+  return NextResponse.json(
+    { error: err instanceof Error ? err.message : fallback },
+    { status: 500 },
+  );
+}

@@ -83,3 +83,28 @@ export function redditConfigured(): boolean {
 export function demoLoginAllowed(): boolean {
   return isDemoMode() || process.env.ALLOW_DEMO_LOGIN === "true";
 }
+
+/** Bearer secret Vercel Cron sends to /api/cron/ingest. Unset = cron disabled
+ *  (admin session can still trigger ingestion manually). */
+export function cronSecret(): string | null {
+  return process.env.CRON_SECRET?.trim() || null;
+}
+
+/** Optional LLM judge for the ambiguous dedupe band (lib/ingest/judge.ts).
+ *  Any OpenAI-compatible chat-completions endpoint works. Unset key = judge
+ *  disabled; ambiguous items simply stay in the review queue. */
+export function aiJudgeApiKey(): string | null {
+  return process.env.AI_JUDGE_API_KEY?.trim() || null;
+}
+
+export function aiJudgeBaseUrl(): string {
+  return (process.env.AI_JUDGE_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/$/, "");
+}
+
+export function aiJudgeModel(): string {
+  return process.env.AI_JUDGE_MODEL?.trim() || "gpt-4o-mini";
+}
+
+export function aiJudgeConfigured(): boolean {
+  return Boolean(aiJudgeApiKey());
+}
