@@ -2,17 +2,42 @@
 
 import Link from "next/link";
 import { useAuth } from "./AuthContext";
+import { useGame } from "./GameContext";
+import type { Game } from "@/lib/types";
+
+const GAME_OPTIONS: { id: Game; short: string; label: string }[] = [
+  { id: "poe1", short: "PoE 1", label: "Path of Exile 1" },
+  { id: "poe2", short: "PoE 2", label: "Path of Exile 2" },
+];
 
 export function Header() {
   const { user, demoMode, demoLoginAllowed, googleLoginConfigured, redditLoginConfigured, emailLoginConfigured, requireLogin, demoLogin, logout, loading, authNotice, dismissAuthNotice } = useAuth();
+  const { game, setGame } = useGame();
   return (
     <header className="site-header">
       <div className="container header-inner">
-        <Link href="/" className="logo">
-          <span className="logo-mark" aria-hidden="true">◆</span> Exile Board
-        </Link>
+        <div className="header-left">
+          <Link href={`/?game=${game}`} className="logo">
+            <span className="logo-mark" aria-hidden="true">◆</span> Exile Board
+          </Link>
+          <div className="game-switch" role="tablist" aria-label="Game">
+            {GAME_OPTIONS.map((g) => (
+              <button
+                key={g.id}
+                role="tab"
+                aria-selected={game === g.id}
+                aria-label={g.label}
+                title={g.label}
+                className={`game-switch-btn ${game === g.id ? "game-switch-active" : ""}`}
+                onClick={() => setGame(g.id)}
+              >
+                {g.short}
+              </button>
+            ))}
+          </div>
+        </div>
         <nav className="header-nav">
-          <Link href="/new" className="btn btn-primary">
+          <Link href={`/new?game=${game}`} className="btn btn-primary">
             New post
           </Link>
           {loading ? (

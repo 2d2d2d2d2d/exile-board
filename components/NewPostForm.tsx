@@ -3,15 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { AREA_TAGS, CATEGORIES, GAMES } from "@/lib/constants";
-import type { Category, Game, Post, SimilarPost } from "@/lib/types";
+import { AREA_TAGS, CATEGORIES } from "@/lib/constants";
+import type { Category, Post, SimilarPost } from "@/lib/types";
 import { useAuth } from "./AuthContext";
+import { useGame } from "./GameContext";
 import { VoteButtons } from "./VoteButtons";
 
 export function NewPostForm() {
   const router = useRouter();
   const { user, requireLogin } = useAuth();
-  const [game, setGame] = useState<Game>("poe2");
+  const { game } = useGame();
+  const gameLabel = game === "poe1" ? "Path of Exile 1" : "Path of Exile 2";
   const [category, setCategory] = useState<Category>("bugs");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -94,21 +96,10 @@ export function NewPostForm() {
         </p>
       )}
 
-      <label className="field">
-        <span>Game</span>
-        <div className="game-toggle">
-          {GAMES.map((g) => (
-            <button
-              type="button"
-              key={g.id}
-              className={`game-tab ${game === g.id ? "game-tab-active" : ""}`}
-              onClick={() => setGame(g.id)}
-            >
-              {g.label}
-            </button>
-          ))}
-        </div>
-      </label>
+      <p className="notice posting-context">
+        Posting to <strong>{gameLabel}</strong>. Wrong game? Switch with the PoE 1 / PoE 2
+        control in the top bar.
+      </p>
 
       <label className="field">
         <span>Category</span>

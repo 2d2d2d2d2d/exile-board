@@ -71,6 +71,28 @@ main.container { padding-top: 24px; padding-bottom: 64px; min-height: 70vh; }
 .logo:hover { text-decoration: none; }
 .logo-mark { color: var(--accent); }
 .header-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.header-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.game-switch {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.game-switch-btn {
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 12px;
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.game-switch-btn:hover { color: var(--text); }
+.game-switch-active { background: var(--accent); color: var(--accent-text); font-weight: bold; }
+.game-switch-active:hover { color: var(--accent-text); }
+.posting-context { margin: 0 0 16px; }
 .user-chip { display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
 .demo-banner {
   background: #2e2410;
@@ -136,20 +158,6 @@ main.container { padding-top: 24px; padding-bottom: 64px; min-height: 70vh; }
 /* hero + toggles */
 .hero h1 { margin: 8px 0 4px; font-size: 32px; letter-spacing: 0.01em; }
 .hero p { margin: 0 0 20px; }
-
-.game-toggle { display: flex; gap: 0; margin: 16px 0; }
-.game-tab {
-  font: inherit;
-  font-size: 16px;
-  padding: 10px 22px;
-  background: var(--bg-raised);
-  color: var(--muted);
-  border: 1px solid var(--border);
-  cursor: pointer;
-}
-.game-tab:first-child { border-radius: 8px 0 0 8px; }
-.game-tab:last-child { border-radius: 0 8px 8px 0; border-left: none; }
-.game-tab-active { background: var(--accent); color: var(--accent-text); font-weight: bold; }
 
 .category-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
 .cat-tab {
@@ -431,7 +439,9 @@ textarea.text-input { resize: vertical; }
   .hero h1 { font-size: 25px; }
   .post-card { padding: 12px; gap: 10px; }
   .post-rank { min-width: 24px; font-size: 18px; }
-  .game-tab { flex: 1; padding: 10px 8px; font-size: 15px; }
+  .logo { font-size: 18px; }
+  .header-left { gap: 10px; }
+  .game-switch-btn { padding: 4px 9px; font-size: 12px; }
   .queue-card { padding: 12px; }
   .queue-form-row { grid-template-columns: 1fr; }
   .queue-actions .btn { flex: 1 1 auto; }

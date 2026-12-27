@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CATEGORIES, CATEGORY_LABELS, GAMES, SORTS, STATUSES, STATUS_LABELS } from "@/lib/constants";
-import type { Category, Game, Post, PostStatus, SortMode } from "@/lib/types";
+import { CATEGORIES, CATEGORY_LABELS, SORTS, STATUSES, STATUS_LABELS } from "@/lib/constants";
+import type { Category, Post, PostStatus, SortMode } from "@/lib/types";
+import { useGame } from "./GameContext";
 import { VoteButtons } from "./VoteButtons";
 
 function timeAgo(iso: string): string {
@@ -15,7 +16,7 @@ function timeAgo(iso: string): string {
 }
 
 export function Board({ initialPosts }: { initialPosts: Post[] }) {
-  const [game, setGame] = useState<Game>("poe2");
+  const { game } = useGame();
   const [category, setCategory] = useState<Category | null>(null);
   const [status, setStatus] = useState<PostStatus | null>(null);
   const [sort, setSort] = useState<SortMode>("trending");
@@ -65,20 +66,6 @@ export function Board({ initialPosts }: { initialPosts: Post[] }) {
           Bugs ranked by how many players actually hit them. Suggestions ranked by support.
           One account, one vote.
         </p>
-      </div>
-
-      <div className="game-toggle" role="tablist" aria-label="Game">
-        {GAMES.map((g) => (
-          <button
-            key={g.id}
-            role="tab"
-            aria-selected={game === g.id}
-            className={`game-tab ${game === g.id ? "game-tab-active" : ""}`}
-            onClick={() => setGame(g.id)}
-          >
-            {g.label}
-          </button>
-        ))}
       </div>
 
       <div className="category-tabs" role="tablist" aria-label="Category">
@@ -140,7 +127,7 @@ export function Board({ initialPosts }: { initialPosts: Post[] }) {
       {!loading && posts.length === 0 && (
         <div className="empty-state">
           <p>No posts match. {sort === "top-week" ? "Nothing from the last 7 days — try Top all time." : ""}</p>
-          <Link href="/new" className="btn btn-primary">
+          <Link href={`/new?game=${game}`} className="btn btn-primary">
             Post the first one
           </Link>
         </div>
