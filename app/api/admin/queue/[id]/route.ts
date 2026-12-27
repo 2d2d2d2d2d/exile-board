@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { originGuard } from "@/lib/requestGuard";
 import { isCategory } from "@/lib/constants";
 import { adminGuard, ingestErrorResponse, readJsonBody } from "@/lib/ingest/http";
 import {
@@ -20,6 +21,8 @@ export const dynamic = "force-dynamic";
  *   { action: "reject" }        Drop it from the queue permanently.
  */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const crossSite = originGuard(req);
+  if (crossSite) return crossSite;
   const guard = await adminGuard(req);
   if ("error" in guard) return guard.error;
   const { id } = await ctx.params;

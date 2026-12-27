@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { originGuard } from "@/lib/requestGuard";
 import { emailAuthConfigured } from "@/lib/env";
 import { signInWithEmail } from "@/lib/emailAuth";
 import {
@@ -14,6 +15,8 @@ import { upsertIdentityUser } from "@/lib/store";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const crossSite = originGuard(req);
+  if (crossSite) return crossSite;
   if (!emailAuthConfigured()) {
     return jsonError(503, "Email sign-in is not configured yet.", "not_configured");
   }

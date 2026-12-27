@@ -4,7 +4,9 @@ import { cronSecret, isDemoMode } from "@/lib/env";
 import { fetchForumItems } from "@/lib/ingest/forum";
 import { ingestErrorResponse } from "@/lib/ingest/http";
 import { runIngestion } from "@/lib/ingest/pipeline";
+import { originGuard } from "@/lib/requestGuard";
 import { getSessionUser } from "@/lib/session";
+import { getUserAccess } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 // Forum fetch is a handful of spaced requests; allow headroom on plans
@@ -35,7 +37,19 @@ async function handle(req: Request) {
   const authorizedBySecret = secret !== null && bearerMatches(req, secret);
   if (!authorizedBySecret) {
     const user = await getSessionUser();
-    const authorizedByAdmin = Boolean(user?.isAdmin && !user.isDemo);
+    // DB recheck: cookie isAdmin can be stale (demoted/banned since login).
+    let authorizedByAdmin = false;
+    if (user && !user.isDemo) {
+      try {
+        const access = await getUserAccess(user.id);
+        authorizedByAdmin = Boolean(access?.isAdmin && !access.isBanned);
+      } catch (err) {
+        console.error(
+          "cron admin recheck failed:",
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    }
     if (!authorizedByAdmin) {
       // No secret configured and no admin: the endpoint is simply off.
       if (secret === null) {
@@ -64,5 +78,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const crossSite = originGuard(req);
+  if (crossSite) return crossSite;
   return handle(req);
 }

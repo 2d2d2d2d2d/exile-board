@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { originGuard } from "@/lib/requestGuard";
+import { isReservedDisplayName } from "@/lib/displayName";
 import { emailAuthConfigured } from "@/lib/env";
 import { signUpWithEmail } from "@/lib/emailAuth";
 import {
@@ -16,6 +18,8 @@ import { upsertIdentityUser } from "@/lib/store";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  const crossSite = originGuard(req);
+  if (crossSite) return crossSite;
   if (!emailAuthConfigured()) {
     return jsonError(503, "Email sign-in is not configured yet.", "not_configured");
   }
@@ -29,6 +33,9 @@ export async function POST(req: Request) {
   if (!email) return jsonError(400, "Please enter a valid email address.");
   if (!password) return jsonError(400, "Password must be at least 10 characters.");
   if (!displayName) return jsonError(400, "Display name must be 2–40 characters.");
+  if (isReservedDisplayName(displayName)) {
+    return jsonError(400, "That display name is reserved — please pick another.");
+  }
 
   try {
     const result = await signUpWithEmail(email, password, displayName);

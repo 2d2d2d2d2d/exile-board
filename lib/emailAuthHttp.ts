@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { EmailAuthError } from "./emailAuth";
+import { PublicError } from "./errors";
 import { clientIp, rateLimit } from "./ratelimit";
 
 /** Shared request plumbing for the /api/auth/email/* routes. */
@@ -57,6 +58,9 @@ export function parseDisplayName(value: unknown): string | null {
 export function authErrorResponse(err: unknown, context: string): NextResponse {
   if (err instanceof EmailAuthError) {
     return jsonError(err.status, err.message, err.code);
+  }
+  if (err instanceof PublicError) {
+    return jsonError(err.status, err.message);
   }
   console.error(
     `${context} failed:`,

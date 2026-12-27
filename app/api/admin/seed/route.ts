@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { originGuard } from "@/lib/requestGuard";
 import { adminGuard, ingestErrorResponse, readJsonBody } from "@/lib/ingest/http";
 import { seedCards, type SeedCardInput } from "@/lib/ingest/pipeline";
 
@@ -16,6 +17,8 @@ const MAX_CARDS = 100;
  * are returned; one bad card does not abort the batch.
  */
 export async function POST(req: Request) {
+  const crossSite = originGuard(req);
+  if (crossSite) return crossSite;
   const guard = await adminGuard(req);
   if ("error" in guard) return guard.error;
 

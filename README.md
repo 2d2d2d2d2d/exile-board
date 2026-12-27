@@ -55,7 +55,10 @@ older `scripts/check-*.mjs` assertion scripts still pass standalone.
                       0004_email_identity.sql, 0005_ingestion.sql`
    (providers become google/poe/reddit; drops the old Steam id column), then
    `supabase/migrations/0004_email_identity.sql` (adds the `email` provider
-   for email+password accounts).
+   for email+password accounts), then `0005_ingestion.sql` (ingestion
+   tables). `0006_curator_identity.sql` is optional hardening (pins the
+   system curator to a manual identity; the app resolves it safely
+   without it).
    This creates all tables,
    the vote-counter trigger, `similar_posts` and `merge_posts` RPCs, and
    locks everything down with RLS.
@@ -72,7 +75,7 @@ in Vercel (**Project → Settings → Environment Variables**) for production:
 | Variable | Required | Notes |
 | --- | --- | --- |
 | `NEXT_PUBLIC_SITE_URL` | yes | Public base URL, no trailing slash. Must match the real domain in production (OAuth redirect URIs are derived from it). |
-| `SESSION_SECRET` | yes (prod) | `openssl rand -hex 32`. Signs session cookies. Without it a forgeable dev fallback is used. |
+| `SESSION_SECRET` | yes (prod) | `openssl rand -hex 32`. Signs session cookies. In production with Supabase configured the app fails closed (refuses to sign/verify sessions) if it is missing or under 32 chars; the forgeable dev fallback only applies to demo/dev. |
 | `SUPABASE_URL` | for live mode | Project URL from step 1. |
 | `SUPABASE_SECRET_KEY` | for live mode | Secret/service-role key. `SUPABASE_SERVICE_ROLE_KEY` also accepted. |
 | `SUPABASE_PUBLISHABLE_KEY` | for email accounts | Publishable (anon) key; enables email+password sign-up/sign-in via Supabase Auth. See step 6. |

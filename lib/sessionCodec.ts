@@ -18,11 +18,39 @@ interface SessionPayload {
   exp: number;
 }
 
+export const MIN_SESSION_SECRET_LENGTH = 32;
+
+/**
+ * Fail closed in real production: when NODE_ENV=production AND Supabase is
+ * configured (i.e. not demo mode — mirrors lib/env.ts isDemoMode, read
+ * from process.env directly so this module stays dependency-free for unit
+ * tests), a missing/short SESSION_SECRET must refuse to sign or verify
+ * sessions rather than fall back to a forgeable known secret. Throws with
+ * a configuration message; callers surface it as a server error.
+ */
+export function assertSessionSecretConfigured(): void {
+  if (process.env.NODE_ENV !== "production") return;
+  const supabaseConfigured = Boolean(
+    process.env.SUPABASE_URL?.trim() &&
+      (process.env.SUPABASE_SECRET_KEY?.trim() ||
+        process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
+  );
+  if (!supabaseConfigured) return; // demo-mode preview: fallback is fine
+  const s = process.env.SESSION_SECRET?.trim() ?? "";
+  if (s.length < MIN_SESSION_SECRET_LENGTH) {
+    throw new Error(
+      `SESSION_SECRET must be set to at least ${MIN_SESSION_SECRET_LENGTH} characters in production`,
+    );
+  }
+}
+
 function secret(): string {
+  assertSessionSecretConfigured();
   const s = process.env.SESSION_SECRET?.trim();
   if (s) return s;
   // Dev/demo fallback so a preview works before env vars are set.
-  // Sessions signed with this are forgeable — set SESSION_SECRET in production.
+  // Sessions signed with this are forgeable — unreachable in production
+  // with Supabase configured (assert above throws first).
   return "dev-only-insecure-session-secret-change-me";
 }
 

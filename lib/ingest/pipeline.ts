@@ -16,6 +16,7 @@ import {
   tokenJaccard,
 } from "./dedupe";
 import { canonicalizeUrl } from "./canonical";
+import { sanitizeEngagement } from "./engagement";
 import { LOW_SIGNAL_REASON, classify, passesEngagementGate } from "./filter";
 import { judgeAmbiguous, type JudgeVerdict } from "./judge";
 import {
@@ -895,10 +896,9 @@ export function validateIngestItem(
   const bodyExcerpt =
     typeof obj.bodyExcerpt === "string" ? obj.bodyExcerpt.slice(0, 5000) : null;
   const author = typeof obj.author === "string" ? obj.author.trim().slice(0, 200) || null : null;
-  const engagement =
-    typeof obj.engagement === "object" && obj.engagement !== null && !Array.isArray(obj.engagement)
-      ? (obj.engagement as Record<string, unknown>)
-      : {};
+  const sanitized = sanitizeEngagement(obj.engagement);
+  if ("error" in sanitized) return { error: sanitized.error };
+  const engagement = sanitized.engagement;
   return {
     item: {
       source: obj.source,
@@ -1043,7 +1043,16 @@ export async function seedCards(
       }
     } catch (err) {
       result.action = "error";
-      result.error = err instanceof Error ? err.message : "seed failed";
+      // Curated validation text only; DB details stay in server logs.
+      if (err instanceof IngestError) {
+        result.error = err.message;
+      } else {
+        console.error(
+          "seed card failed:",
+          err instanceof Error ? err.message : String(err),
+        );
+        result.error = "seed failed";
+      }
     }
     results.push(result);
   }

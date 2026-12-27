@@ -264,7 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthNoticeKind("error");
       // Allowlist only, so arbitrary URL text never lands in the banner.
       const reason = params.get("reason");
-      if (reason && ["state", "code", "exchange", "upsert"].includes(reason)) {
+      if (reason && ["state", "code", "exchange", "upsert", "banned"].includes(reason)) {
         setAuthNoticeReason(reason);
       }
     }
@@ -291,9 +291,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       : authNoticeKind === "error"
         ? {
             kind: "error" as const,
-            message: authNoticeReason
-              ? `Sign-in didn't complete (reason: ${authNoticeReason}) — please try again.`
-              : "Sign-in didn't complete — please try again.",
+            message:
+              authNoticeReason === "banned"
+                ? "Your account is suspended."
+                : authNoticeReason
+                  ? `Sign-in didn't complete (reason: ${authNoticeReason}) — please try again.`
+                  : "Sign-in didn't complete — please try again.",
           }
         : null;
 

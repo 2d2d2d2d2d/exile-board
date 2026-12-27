@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { siteUrl } from "@/lib/env";
 import { exchangeGoogleCode, verifyAndClearGoogleState } from "@/lib/google";
+import { UserBannedError } from "@/lib/errors";
 import { setSessionCookie } from "@/lib/session";
 import { upsertIdentityUser } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
-type FailReason = "state" | "code" | "exchange" | "upsert";
+type FailReason = "state" | "code" | "exchange" | "upsert" | "banned";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -48,6 +49,6 @@ export async function GET(req: Request) {
       "google callback: upsert/session failed:",
       err instanceof Error ? err.message : String(err),
     );
-    return failed("upsert");
+    return failed(err instanceof UserBannedError ? "banned" : "upsert");
   }
 }

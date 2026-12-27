@@ -32,7 +32,7 @@ export const BOARDS: ForumBoard[] = [
 ];
 
 export const FORUM_USER_AGENT =
-  "ExileBoardBot/0.1 (+https://exile-board-keatonding1997-6036s-projects.vercel.app)";
+  "ExileBoardBot/0.1 (Exile Board community feedback aggregator)";
 
 const FORUM_ORIGIN = "https://www.pathofexile.com";
 const REQUEST_TIMEOUT_MS = 15_000;

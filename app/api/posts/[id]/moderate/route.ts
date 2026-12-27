@@ -1,15 +1,40 @@
 import { NextResponse } from "next/server";
 import { isStatus } from "@/lib/constants";
+import { isDemoMode } from "@/lib/env";
+import { apiErrorResponse } from "@/lib/httpErrors";
+import { originGuard } from "@/lib/requestGuard";
 import { getSessionUser } from "@/lib/session";
-import { moderatePost, type ModerateAction } from "@/lib/store";
+import { getUserAccess, moderatePost, type ModerateAction } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const crossSite = originGuard(req);
+  if (crossSite) return crossSite;
   const { id } = await ctx.params;
-  const user = await getSessionUser();
-  if (!user) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
-  if (!user.isAdmin) return NextResponse.json({ error: "Admin only" }, { status: 403 });
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) return NextResponse.json({ error: "Sign in required" }, { status: 401 });
+  // Demo admin exists only in demo mode; a demo session in a real
+  // deployment has no privileges (same rule as the admin queue routes).
+  if (sessionUser.isDemo && !isDemoMode()) {
+    return NextResponse.json({ error: "not_configured" }, { status: 503 });
+  }
+  let user = sessionUser;
+  if (!isDemoMode()) {
+    // Re-check admin/ban in the DB: the cookie's isAdmin can be 30 days stale.
+    let access;
+    try {
+      access = await getUserAccess(sessionUser.id);
+    } catch (err) {
+      return apiErrorResponse(err, "Admin check failed");
+    }
+    if (!access || access.isBanned || !access.isAdmin) {
+      return NextResponse.json({ error: "Admin only" }, { status: 403 });
+    }
+    user = { ...sessionUser, isAdmin: true };
+  } else if (!user.isAdmin) {
+    return NextResponse.json({ error: "Admin only" }, { status: 403 });
+  }
 
   let body: { action?: unknown; status?: unknown; targetId?: unknown };
   try {
@@ -33,9 +58,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const post = await moderatePost(id, user, action);
     return NextResponse.json({ post });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Moderation failed" },
-      { status: 400 },
-    );
+    return apiErrorResponse(err, "Moderation failed", 400);
   }
 }

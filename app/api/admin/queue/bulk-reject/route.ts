@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { originGuard } from "@/lib/requestGuard";
 import { adminGuard, ingestErrorResponse, readJsonBody } from "@/lib/ingest/http";
 import { bulkRejectQueue } from "@/lib/ingest/pipeline";
 
@@ -15,6 +16,8 @@ export const dynamic = "force-dynamic";
  * Returns { ok, rejected, remaining }.
  */
 export async function POST(req: Request) {
+  const crossSite = originGuard(req);
+  if (crossSite) return crossSite;
   const guard = await adminGuard(req);
   if ("error" in guard) return guard.error;
 

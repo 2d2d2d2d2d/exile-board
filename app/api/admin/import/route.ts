@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { originGuard } from "@/lib/requestGuard";
 import { adminGuard, ingestErrorResponse, readJsonBody } from "@/lib/ingest/http";
 import { runIngestion, validateIngestItem } from "@/lib/ingest/pipeline";
 import type { IngestItem } from "@/lib/ingest/types";
@@ -19,6 +20,8 @@ const MAX_ITEMS = 200;
  * Invalid items are reported per-index; valid ones still run.
  */
 export async function POST(req: Request) {
+  const crossSite = originGuard(req);
+  if (crossSite) return crossSite;
   const guard = await adminGuard(req);
   if ("error" in guard) return guard.error;
 

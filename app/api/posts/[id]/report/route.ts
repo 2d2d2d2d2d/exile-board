@@ -2,10 +2,14 @@ import { NextResponse } from "next/server";
 import { clientIp, rateLimit } from "@/lib/ratelimit";
 import { getSessionUser } from "@/lib/session";
 import { reportPost } from "@/lib/store";
+import { apiErrorResponse } from "@/lib/httpErrors";
+import { originGuard } from "@/lib/requestGuard";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const crossSite = originGuard(req);
+  if (crossSite) return crossSite;
   const { id } = await ctx.params;
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in to report" }, { status: 401 });
@@ -23,7 +27,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     await reportPost(id, user, reason || "No reason given");
     return NextResponse.json({ ok: true });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to report";
-    return NextResponse.json({ error: message }, { status: message === "Post not found" ? 404 : 500 });
+    return apiErrorResponse(err, "Failed to report");
   }
 }

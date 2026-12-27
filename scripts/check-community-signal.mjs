@@ -90,26 +90,26 @@ const voted = post({ id: "voted", supportCount: 100 });
 assert.deepEqual(sortPosts([league, voted], "top-all").map((p) => p.id), ["voted", "league"]);
 
 /* ---- display-name masking + derivation ---- */
-assert.equal(looksLikeEmailHandle("keaton.ding.1997+exileadmin"), true);
+assert.equal(looksLikeEmailHandle("jane.doe.1997+admin"), true);
 assert.equal(looksLikeEmailHandle("someone@example.com"), true);
 assert.equal(looksLikeEmailHandle("john.doe"), true);
-assert.equal(looksLikeEmailHandle("Keaton Ding"), false);
+assert.equal(looksLikeEmailHandle("Jane Doe"), false);
 assert.equal(looksLikeEmailHandle("SampleExileOne"), false);
 assert.equal(looksLikeEmailHandle("Exile Board Curator"), false);
 
 assert.equal(
-  publicAuthorName("keaton.ding.1997+exileadmin", { isSeeded: true, hasSources: true }),
+  publicAuthorName("jane.doe.1997+admin", { isSeeded: true, hasSources: true }),
   "Exile Board Curator",
 );
-assert.equal(publicAuthorName("keaton.ding.1997+exileadmin", {}), "Anonymous Exile");
-assert.equal(publicAuthorName("keaton.ding.1997+exileadmin", { hasSources: true }), "Exile Board Curator");
+assert.equal(publicAuthorName("jane.doe.1997+admin", {}), "Anonymous Exile");
+assert.equal(publicAuthorName("jane.doe.1997+admin", { hasSources: true }), "Exile Board Curator");
 assert.equal(publicAuthorName("Real Name", { isSeeded: true }), "Exile Board Curator");
 assert.equal(publicAuthorName("Real Name", {}), "Real Name");
 assert.equal(publicAuthorName(null, {}), "Anonymous Exile");
 
-assert.equal(deriveDisplayName("Keaton Ding", "keaton.ding.1997@gmail.com"), "Keaton Ding");
-assert.equal(deriveDisplayName("", "keaton.ding.1997+exileadmin@gmail.com"), "Keaton");
-assert.equal(deriveDisplayName("keaton.ding.1997+exileadmin", "keaton.ding.1997@gmail.com"), "Keaton");
+assert.equal(deriveDisplayName("Jane Doe", "jane.doe.1997@example.com"), "Jane Doe");
+assert.equal(deriveDisplayName("", "jane.doe.1997+admin@example.com"), "Jane");
+assert.equal(deriveDisplayName("jane.doe.1997+admin", "jane.doe.1997@example.com"), "Jane");
 assert.match(deriveDisplayName("", "x9@example.com"), /^Exile[0-9a-z]{4}$/);
 assert.equal(deriveDisplayName(null, null), "Exile");
 

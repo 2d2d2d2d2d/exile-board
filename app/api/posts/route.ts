@@ -3,6 +3,8 @@ import { AREA_TAGS, isCategory, isGame, isSort, isStatus } from "@/lib/constants
 import { clientIp, rateLimit } from "@/lib/ratelimit";
 import { getSessionUser } from "@/lib/session";
 import { createPost, listPosts } from "@/lib/store";
+import { apiErrorResponse } from "@/lib/httpErrors";
+import { originGuard } from "@/lib/requestGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -20,17 +22,14 @@ export async function GET(req: Request) {
         game,
         category: isCategory(categoryParam) ? categoryParam : null,
         status: isStatus(statusParam) ? statusParam : null,
-        q: url.searchParams.get("q") ?? undefined,
+        q: (url.searchParams.get("q") ?? undefined)?.slice(0, 200),
         sort: isSort(sortParam) ? sortParam : "trending",
       },
       user,
     );
     return NextResponse.json({ posts });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to list posts" },
-      { status: 500 },
-    );
+    return apiErrorResponse(err, "Failed to list posts");
   }
 }
 
@@ -52,6 +51,8 @@ async function verifyTurnstile(token: string | undefined, ip: string): Promise<b
 }
 
 export async function POST(req: Request) {
+  const crossSite = originGuard(req);
+  if (crossSite) return crossSite;
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Sign in to post" }, { status: 401 });
 
@@ -105,9 +106,6 @@ export async function POST(req: Request) {
     );
     return NextResponse.json({ post }, { status: 201 });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to create post" },
-      { status: 500 },
-    );
+    return apiErrorResponse(err, "Failed to create post");
   }
 }

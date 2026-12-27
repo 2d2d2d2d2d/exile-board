@@ -5,7 +5,15 @@ import { seedPosts } from "./seed";
 import { similarityScore, SIMILAR_THRESHOLD } from "./similarity";
 import { sortPosts } from "./ranking";
 import { aggregateCommunity } from "./community";
-import { CURATOR_DISPLAY_NAME, deriveDisplayName, publicAuthorName } from "./displayName";
+import {
+  ANONYMOUS_DISPLAY_NAME,
+  CURATOR_DISPLAY_NAME,
+  deriveDisplayName,
+  isReservedDisplayName,
+  publicAuthorName,
+} from "./displayName";
+import { pickCuratorCandidate } from "./curator";
+import { ForbiddenError, PostNotFoundError, PublicError, UserBannedError } from "./errors";
 import { isValidVoteForCategory } from "./votes";
 import type {
   Category, Game, Post, PostSource, PostStatus, SessionUser, SimilarPost, SortMode, VoteKind,
@@ -234,7 +242,7 @@ export async function listPosts(query: ListQuery, user: SessionUser | null): Pro
   if (query.category) posts = posts.filter((p) => p.category === query.category);
   if (query.status) posts = posts.filter((p) => p.status === query.status);
   if (query.q) {
-    const q = query.q.toLowerCase();
+    const q = query.q.slice(0, 200).toLowerCase();
     posts = posts.filter(
       (p) =>
         p.title.toLowerCase().includes(q) ||
@@ -267,7 +275,46 @@ export async function getPost(id: string, user: SessionUser | null): Promise<Pos
   return rowToPost(data as unknown as PostRow, votes.get(id) ?? null);
 }
 
+/* ------------------------------------------------------------ user access */
+
+export interface UserAccess {
+  isAdmin: boolean;
+  isBanned: boolean;
+}
+
+/**
+ * Fresh admin/ban state from the DB. The session cookie bakes isAdmin in
+ * for 30 days, so privileged and state-changing paths re-check here
+ * instead of trusting the cookie. Null in demo mode / unknown user.
+ */
+export async function getUserAccess(userId: string): Promise<UserAccess | null> {
+  if (isDemoMode()) return null;
+  const sb = getSupabase()!;
+  const { data, error } = await sb
+    .from("users")
+    .select("is_admin, is_banned")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw new Error(`User access lookup failed: ${error.message}`);
+  if (!data) return null;
+  return { isAdmin: Boolean(data.is_admin), isBanned: Boolean(data.is_banned) };
+}
+
+/**
+ * Gate for user state-changing actions (post / vote / report): demo
+ * sessions only act in demo mode, banned users are refused, and a session
+ * whose user row no longer exists is refused. No-op in demo mode.
+ */
+export async function assertCanAct(user: SessionUser): Promise<void> {
+  if (isDemoMode()) return;
+  if (user.isDemo) throw new ForbiddenError("Demo sessions cannot do that here.");
+  const access = await getUserAccess(user.id);
+  if (!access) throw new ForbiddenError("Session is no longer valid — sign in again.");
+  if (access.isBanned) throw new UserBannedError();
+}
+
 export async function createPost(input: CreatePostInput, user: SessionUser): Promise<Post> {
+  await assertCanAct(user);
   if (isDemoMode()) {
     const state = demoState();
     const post: Post = {
@@ -340,11 +387,13 @@ export async function setVote(
   user: SessionUser,
   kind: VoteKind | null,
 ): Promise<Post> {
+  await assertCanAct(user);
   const post = await getPost(postId, user);
-  if (!post) throw new Error("Post not found");
+  if (!post) throw new PostNotFoundError();
 
   if (!isValidVoteForCategory(post.category, kind)) {
-    throw new Error(
+    throw new PublicError(
+      400,
       post.category === "bugs"
         ? "Bug posts accept 'affected' or 'cant_reproduce' votes"
         : "This post accepts 'support' or 'oppose' votes",
@@ -425,8 +474,9 @@ export async function findSimilar(
 }
 
 export async function reportPost(postId: string, user: SessionUser, reason: string): Promise<void> {
+  await assertCanAct(user);
   const post = await getPost(postId, user);
-  if (!post) throw new Error("Post not found");
+  if (!post) throw new PostNotFoundError();
   if (isDemoMode()) {
     demoState().reports.push({ postId, userId: user.id, reason, createdAt: new Date().toISOString() });
     return;
@@ -446,9 +496,9 @@ export async function moderatePost(
   admin: SessionUser,
   action: ModerateAction,
 ): Promise<Post> {
-  if (!admin.isAdmin) throw new Error("Admin only");
+  if (!admin.isAdmin) throw new ForbiddenError("Admin only");
   const post = await getPost(postId, admin);
-  if (!post) throw new Error("Post not found");
+  if (!post) throw new PostNotFoundError();
 
   if (isDemoMode()) {
     const state = demoState();
@@ -457,7 +507,7 @@ export async function moderatePost(
     if (action.type === "remove") stored.removed = true;
     if (action.type === "merge") {
       const target = state.posts.find((p) => p.id === action.targetId && !p.removed);
-      if (!target) throw new Error("Merge target not found");
+      if (!target) throw new PublicError(400, "Merge target not found");
       // Union of voters: move votes the target doesn't already have.
       const moved = { affected: 0, cant_reproduce: 0, support: 0, oppose: 0 };
       for (const [key, kind] of [...state.votes.entries()]) {
@@ -517,9 +567,12 @@ export async function moderatePost(
  * OAuth reopens.
  *
  * Admin rights come from ADMIN_EMAILS (matched against the verified email
- * from the identity provider, currently Google) and are OR-preserved with
- * any is_admin already stored in the DB, so removing an email from the env
- * never silently demotes an existing admin row.
+ * from the identity provider). For email-bearing providers (Google/email)
+ * is_admin is recomputed from the allowlist on every login, so removing an
+ * email from ADMIN_EMAILS demotes that account at its next sign-in. For
+ * providers without a verified email (Reddit/PoE) the stored flag is
+ * preserved, since there is nothing to recompute from. Banned users are
+ * refused a session entirely.
  *
  * Plain queries only — no embedded PostgREST join. The previous
  * identities->users(...) embed resolved to a wrong users shape in
@@ -532,14 +585,18 @@ export async function upsertIdentityUser(input: {
   /** Verified email from the provider, when available (admin matching). */
   email?: string | null;
 }): Promise<SessionUser> {
+  const emailBearing = input.provider === "google" || input.provider === "email";
   const isAdmin = Boolean(
     input.email && adminEmails().has(input.email.trim().toLowerCase()),
   );
   // Never store/show a full email handle as the public name (Google/email
-  // providers). Reddit/PoE names are already public handles; keep them.
-  const displayName =
-    input.provider === "google" || input.provider === "email"
-      ? deriveDisplayName(input.displayName, input.email)
+  // providers). Reddit/PoE names are already public handles; keep them —
+  // unless reserved (curator/admin/GGG impersonation), which collapses to
+  // the anonymous label. Reserved names are also rejected in derivation.
+  const displayName = emailBearing
+    ? deriveDisplayName(input.displayName, input.email)
+    : isReservedDisplayName(input.displayName)
+      ? ANONYMOUS_DISPLAY_NAME
       : input.displayName;
 
   if (isDemoMode()) {
@@ -565,11 +622,14 @@ export async function upsertIdentityUser(input: {
     const userId = existing.user_id as string;
     const { data: existingUser, error: userError } = await sb
       .from("users")
-      .select("display_name, poe_account_name, is_admin")
+      .select("display_name, poe_account_name, is_admin, is_banned")
       .eq("id", userId)
       .maybeSingle();
     if (userError) throw new Error(`User lookup failed: ${userError.message}`);
-    const mergedAdmin = isAdmin || Boolean(existingUser?.is_admin);
+    if (existingUser?.is_banned) throw new UserBannedError();
+    // Email-bearing providers: recompute from the allowlist (demotion on
+    // removal). Others: preserve the stored flag.
+    const mergedAdmin = emailBearing ? isAdmin : Boolean(existingUser?.is_admin);
     // Keep display name / admin flag fresh.
     await sb
       .from("users")
@@ -615,9 +675,18 @@ export { CURATOR_DISPLAY_NAME };
 
 /**
  * System curator user for service-token admin auth (queue-review agent).
- * Resolved/created by its fixed display_name — identities.provider has no
- * 'manual' value, so no identity row is attached. Always is_admin.
- * Throws in demo mode (no users table); callers gate on demo first.
+ * Always is_admin. Throws in demo mode (no users table); callers gate on
+ * demo first.
+ *
+ * Resolution order (name-squat safe, see lib/curator.ts):
+ *  1. Manual identity (provider='manual', provider_user_id='curator-agent')
+ *     when migration 0006 has been applied and backfilled.
+ *  2. Earliest user with the curator display name AND no identity rows —
+ *     the server-created curator. Human accounts always have identities,
+ *     so a squatter who signed up with the curator's name is never
+ *     selected or promoted.
+ *  3. Otherwise create a fresh curator row (even if a squatter holds the
+ *     name; display names are not unique).
  */
 let cachedCurator: SessionUser | null = null;
 
@@ -625,26 +694,73 @@ export async function getOrCreateCuratorUser(): Promise<SessionUser> {
   if (isDemoMode()) throw new Error("Curator user unavailable in demo mode");
   if (cachedCurator) return cachedCurator;
   const sb = getSupabase()!;
-  const { data: existing, error: findError } = await sb
-    .from("users")
-    .select("id, display_name, poe_account_name, is_admin")
-    .eq("display_name", CURATOR_DISPLAY_NAME)
-    .limit(1)
-    .maybeSingle();
-  if (findError) throw new Error(`Curator lookup failed: ${findError.message}`);
-  if (existing) {
-    if (!existing.is_admin) {
-      await sb.from("users").update({ is_admin: true }).eq("id", existing.id);
+
+  const adopt = async (row: {
+    id: string;
+    poe_account_name?: string | null;
+    is_admin?: boolean | null;
+  }): Promise<SessionUser> => {
+    if (!row.is_admin) {
+      await sb.from("users").update({ is_admin: true }).eq("id", row.id);
     }
     cachedCurator = {
-      id: existing.id as string,
+      id: row.id,
       displayName: CURATOR_DISPLAY_NAME,
-      poeAccountName: existing.poe_account_name ?? null,
+      poeAccountName: row.poe_account_name ?? null,
       isAdmin: true,
       isDemo: false,
     };
     return cachedCurator;
+  };
+
+  // 1. Manual identity, when present.
+  const { data: manualIdentity, error: manualError } = await sb
+    .from("identities")
+    .select("user_id")
+    .eq("provider", "manual")
+    .eq("provider_user_id", "curator-agent")
+    .maybeSingle();
+  if (manualError) throw new Error(`Curator lookup failed: ${manualError.message}`);
+  if (manualIdentity) {
+    const { data: manualUser, error: manualUserError } = await sb
+      .from("users")
+      .select("id, poe_account_name, is_admin")
+      .eq("id", manualIdentity.user_id as string)
+      .maybeSingle();
+    if (manualUserError) throw new Error(`Curator lookup failed: ${manualUserError.message}`);
+    if (manualUser) return adopt(manualUser as { id: string });
   }
+
+  // 2. Earliest same-named row with no identities.
+  const { data: named, error: findError } = await sb
+    .from("users")
+    .select("id, display_name, poe_account_name, is_admin, is_banned, created_at")
+    .eq("display_name", CURATOR_DISPLAY_NAME)
+    .order("created_at", { ascending: true });
+  if (findError) throw new Error(`Curator lookup failed: ${findError.message}`);
+  const candidates = (named ?? []) as {
+    id: string;
+    display_name: string;
+    poe_account_name: string | null;
+    is_admin: boolean;
+    is_banned: boolean;
+    created_at: string;
+  }[];
+  if (candidates.length > 0) {
+    const { data: identityRows, error: identityError } = await sb
+      .from("identities")
+      .select("user_id")
+      .in(
+        "user_id",
+        candidates.map((c) => c.id),
+      );
+    if (identityError) throw new Error(`Curator lookup failed: ${identityError.message}`);
+    const identityUserIds = new Set((identityRows ?? []).map((r) => r.user_id as string));
+    const picked = pickCuratorCandidate(candidates, identityUserIds);
+    if (picked) return adopt(picked);
+  }
+
+  // 3. Create fresh (only squatters, or nobody, hold the name).
   const { data: created, error: createError } = await sb
     .from("users")
     .insert({ display_name: CURATOR_DISPLAY_NAME, is_admin: true })
@@ -662,12 +778,14 @@ export async function getOrCreateCuratorUser(): Promise<SessionUser> {
 }
 
 export function demoUser(): SessionUser {
-  // Demo login is an admin so moderation can be exercised in preview.
+  // Demo login is an admin only in demo mode (so moderation can be
+  // exercised in preview); a demo session in a real deployment carries
+  // no privileges and cannot act (see assertCanAct / adminGuard).
   return {
     id: "demo-user",
     displayName: "Demo Exile",
     poeAccountName: null,
-    isAdmin: true,
+    isAdmin: isDemoMode(),
     isDemo: true,
   };
 }
