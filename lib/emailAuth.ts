@@ -1,4 +1,5 @@
 import { emailAuthConfigured, siteUrl, supabasePublishableKey, supabaseUrl } from "./env";
+import { deriveDisplayName } from "./displayName";
 
 /**
  * Email + password accounts via Supabase Auth's REST API (server-side only).
@@ -67,7 +68,9 @@ function toProfile(user: SupabaseAuthUser, fallbackEmail: string): EmailProfile 
   return {
     id: user.id!,
     email,
-    displayName: metaName || email.split("@")[0] || "Exile",
+    // Chosen name, else a non-identifying derivation — never the full
+    // email local-part handle.
+    displayName: deriveDisplayName(metaName, email),
   };
 }
 

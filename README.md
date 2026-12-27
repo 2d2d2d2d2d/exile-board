@@ -252,16 +252,36 @@ published — the pipeline **never auto-publishes** and source engagement
   The token never bypasses demo mode. Keep the local copy in
   `.admin-token` (gitignored), never commit or log it.
 - Seeded cards show a "Community-sourced" badge and their source threads
-  ("Reported in N community threads") on the post page.
+  ("Reported in N community threads") on the post page. They are always
+  authored by the system curator user ("Exile Board Curator"), whether the
+  import ran via curator token or a signed-in admin session, and cards show
+  aggregate source-thread engagement (e.g. "👁 79.5k views · 💬 755 replies
+  in source threads") as context — never as votes. Author display names
+  never expose an email handle: email-like stored names are masked at read
+  time, and new Google/email users get their profile name or a
+  non-identifying derivation (first token / "Exile" + short hash).
 
 ## How ranking works
 
-- **Bugs:** affected count ("I have this too"), slightly dampened by
-  can't-reproduce. No downvotes on bugs.
-- **Suggestions/feedback:** Wilson-score lower bound of support vs oppose,
-  scaled by volume.
-- **Trending:** signal strength with ~36h half-life decay.
-- **Top this week / Top all time / New:** as labelled.
+Ranking = real votes (dominant) + community signal (small, capped), so a
+freshly seeded board ranks meaningfully before votes exist while one real
+vote always outweighs source-thread engagement.
+
+- **Vote signal** (scaled so one vote ≈ 1 in every category):
+  - Bugs: affected count ("I have this too") minus 0.25 × can't-reproduce.
+    No downvotes on bugs. One affected vote = 1.
+  - Suggestions/feedback: Wilson-score lower bound of support vs oppose
+    × log10(10 + votes) × 5. One support / zero oppose ≈ 1.08.
+- **Community signal:** aggregate engagement across a card's source
+  threads (forum views/replies, Reddit score/comments), log-scaled and
+  capped below one vote:
+  `min(0.9, 0.08 × (log10(1+views) + 2·log10(1+replies+comments) + log10(1+max(score,0))))`.
+  E.g. 79.5k views + 755 replies ≈ 0.85; 50k views alone ≈ 0.38. Shown on
+  cards as context; never converted into vote counts.
+- **Trending:** (vote signal + community signal) with ~36h half-life
+  decay, plus a small recency floor so new posts are visible.
+- **Top this week / Top all time:** vote signal + community signal
+  (this week = created in the last 7 days). **New:** newest first.
 
 Duplicate suggestions combine synonym-normalised token overlap with
 character-trigram similarity (`lib/similarity.ts`; SQL equivalent in the

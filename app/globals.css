@@ -370,6 +370,7 @@ textarea.text-input { resize: vertical; }
 
 /* community ingestion: seeded/source badges + sources section */
 .badge-seeded { color: var(--accent-strong); border-color: var(--accent); }
+.community-signal { color: #8fb8d8; white-space: nowrap; }
 .badge-sources { color: #8fb8d8; border-color: #2e4256; }
 .sources-section {
   margin-top: 28px;

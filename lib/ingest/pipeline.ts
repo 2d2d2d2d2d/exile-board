@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isCategory, isGame } from "../constants";
 import { aiJudgeConfigured, ingestGateThresholds, isDemoMode } from "../env";
 import { getSupabase } from "../supabase";
+import { getOrCreateCuratorUser } from "../store";
 import type { Category, Game, SessionUser } from "../types";
 import {
   AMBIGUOUS_THRESHOLD,
@@ -243,9 +244,11 @@ export function validateCardFields(input: {
 }
 
 /**
- * Create a seeded/curated card (posts.is_seeded = true) authored by the
- * admin. The admin must be a real database user — demo sessions cannot
- * author cards (posts.author_id is a users FK).
+ * Create a seeded/curated card (posts.is_seeded = true). Always authored
+ * by the system curator user ("Exile Board Curator"), whether the import
+ * ran via curator token or a signed-in admin session — the admin's own
+ * account name never appears on community cards. The admin must still be
+ * a real database user — demo sessions cannot trigger seeding.
  */
 export async function createSeededPost(
   admin: SessionUser,
@@ -259,17 +262,11 @@ export async function createSeededPost(
       503,
     );
   }
-  const { data: author, error: authorError } = await sb
-    .from("users")
-    .select("id")
-    .eq("id", admin.id)
-    .maybeSingle();
-  if (authorError) throw new Error(`author lookup failed: ${authorError.message}`);
-  if (!author) throw new IngestError("Admin user not found in database", 403);
+  const curator = await getOrCreateCuratorUser();
 
   const { data, error } = await sb
     .from("posts")
-    .insert({ ...fields, author_id: admin.id, status: "open", is_seeded: true })
+    .insert({ ...fields, author_id: curator.id, status: "open", is_seeded: true })
     .select("id,game,category,title")
     .single();
   if (error) throw new Error(`Failed to create seeded post: ${error.message}`);

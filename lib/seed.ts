@@ -161,6 +161,7 @@ export function seedPosts(): Post[] {
       // no source threads.
       isSeeded: false,
       sources: [],
+      community: null,
     };
   });
 }

@@ -4,6 +4,8 @@ import { getSupabase } from "./supabase";
 import { seedPosts } from "./seed";
 import { similarityScore, SIMILAR_THRESHOLD } from "./similarity";
 import { sortPosts } from "./ranking";
+import { aggregateCommunity } from "./community";
+import { CURATOR_DISPLAY_NAME, deriveDisplayName, publicAuthorName } from "./displayName";
 import type {
   Category, Game, Post, PostSource, PostStatus, SessionUser, SimilarPost, SortMode, VoteKind,
 } from "./types";
@@ -153,6 +155,8 @@ function rowSources(row: PostRow): PostSource[] {
 }
 
 function rowToPost(row: PostRow, myVote: VoteKind | null): Post {
+  const sources = rowSources(row);
+  const isSeeded = Boolean(row.is_seeded);
   return {
     id: row.id,
     game: row.game,
@@ -161,7 +165,11 @@ function rowToPost(row: PostRow, myVote: VoteKind | null): Post {
     description: row.description,
     status: row.status,
     tags: (row.post_tags ?? []).map((pt) => pt.tags?.name).filter((n): n is string => Boolean(n)),
-    authorName: row.author?.display_name ?? "Unknown exile",
+    // Mask email-like stored names; seeded cards show the curator role.
+    authorName: publicAuthorName(row.author?.display_name, {
+      isSeeded,
+      hasSources: sources.length > 0,
+    }),
     authorId: row.author_id,
     patchLabel: row.patch_label,
     createdAt: row.created_at,
@@ -172,8 +180,10 @@ function rowToPost(row: PostRow, myVote: VoteKind | null): Post {
     duplicateOf: row.duplicate_of,
     removed: row.removed,
     myVote,
-    isSeeded: Boolean(row.is_seeded),
-    sources: rowSources(row),
+    isSeeded,
+    sources,
+    // Aggregate from the already-embedded post_sources rows — no extra query.
+    community: aggregateCommunity(sources),
   };
 }
 
@@ -259,7 +269,7 @@ export async function createPost(input: CreatePostInput, user: SessionUser): Pro
       description: input.description,
       status: "open",
       tags: input.tags,
-      authorName: user.displayName,
+      authorName: publicAuthorName(user.displayName),
       authorId: user.id,
       patchLabel: input.patchLabel,
       createdAt: new Date().toISOString(),
@@ -272,6 +282,7 @@ export async function createPost(input: CreatePostInput, user: SessionUser): Pro
       myVote: null,
       isSeeded: false,
       sources: [],
+      community: null,
     };
     state.posts.unshift(post);
     return post;
@@ -514,11 +525,17 @@ export async function upsertIdentityUser(input: {
   const isAdmin = Boolean(
     input.email && adminEmails().has(input.email.trim().toLowerCase()),
   );
+  // Never store/show a full email handle as the public name (Google/email
+  // providers). Reddit/PoE names are already public handles; keep them.
+  const displayName =
+    input.provider === "google" || input.provider === "email"
+      ? deriveDisplayName(input.displayName, input.email)
+      : input.displayName;
 
   if (isDemoMode()) {
     return {
       id: `demo-${input.provider}-${input.providerUserId}`,
-      displayName: input.displayName,
+      displayName,
       poeAccountName: input.provider === "poe" ? input.providerUserId : null,
       isAdmin,
       isDemo: true,
@@ -546,11 +563,11 @@ export async function upsertIdentityUser(input: {
     // Keep display name / admin flag fresh.
     await sb
       .from("users")
-      .update({ display_name: input.displayName, is_admin: mergedAdmin })
+      .update({ display_name: displayName, is_admin: mergedAdmin })
       .eq("id", userId);
     return {
       id: userId,
-      displayName: input.displayName,
+      displayName,
       poeAccountName: existingUser?.poe_account_name ?? null,
       isAdmin: mergedAdmin,
       isDemo: false,
@@ -560,7 +577,7 @@ export async function upsertIdentityUser(input: {
   const { data: created, error: createError } = await sb
     .from("users")
     .insert({
-      display_name: input.displayName,
+      display_name: displayName,
       poe_account_name: input.provider === "poe" ? input.providerUserId : null,
       is_admin: isAdmin,
     })
@@ -577,14 +594,14 @@ export async function upsertIdentityUser(input: {
 
   return {
     id: created.id as string,
-    displayName: input.displayName,
+    displayName,
     poeAccountName: input.provider === "poe" ? input.providerUserId : null,
     isAdmin,
     isDemo: false,
   };
 }
 
-export const CURATOR_DISPLAY_NAME = "Exile Board Curator";
+export { CURATOR_DISPLAY_NAME };
 
 /**
  * System curator user for service-token admin auth (queue-review agent).
@@ -592,8 +609,11 @@ export const CURATOR_DISPLAY_NAME = "Exile Board Curator";
  * 'manual' value, so no identity row is attached. Always is_admin.
  * Throws in demo mode (no users table); callers gate on demo first.
  */
+let cachedCurator: SessionUser | null = null;
+
 export async function getOrCreateCuratorUser(): Promise<SessionUser> {
   if (isDemoMode()) throw new Error("Curator user unavailable in demo mode");
+  if (cachedCurator) return cachedCurator;
   const sb = getSupabase()!;
   const { data: existing, error: findError } = await sb
     .from("users")
@@ -606,13 +626,14 @@ export async function getOrCreateCuratorUser(): Promise<SessionUser> {
     if (!existing.is_admin) {
       await sb.from("users").update({ is_admin: true }).eq("id", existing.id);
     }
-    return {
+    cachedCurator = {
       id: existing.id as string,
       displayName: CURATOR_DISPLAY_NAME,
       poeAccountName: existing.poe_account_name ?? null,
       isAdmin: true,
       isDemo: false,
     };
+    return cachedCurator;
   }
   const { data: created, error: createError } = await sb
     .from("users")
@@ -620,13 +641,14 @@ export async function getOrCreateCuratorUser(): Promise<SessionUser> {
     .select("id")
     .single();
   if (createError) throw new Error(`Curator creation failed: ${createError.message}`);
-  return {
+  cachedCurator = {
     id: created.id as string,
     displayName: CURATOR_DISPLAY_NAME,
     poeAccountName: null,
     isAdmin: true,
     isDemo: false,
   };
+  return cachedCurator;
 }
 
 export function demoUser(): SessionUser {

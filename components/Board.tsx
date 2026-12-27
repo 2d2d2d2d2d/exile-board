@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CATEGORIES, CATEGORY_LABELS, GAMES, SORTS, STATUSES, STATUS_LABELS } from "@/lib/constants";
+import { COMMUNITY_SIGNAL_TOOLTIP, communitySignalText } from "@/lib/community";
 import type { Category, Game, Post, PostStatus, SortMode } from "@/lib/types";
 import { VoteButtons } from "./VoteButtons";
 
@@ -176,6 +177,14 @@ export function Board({ initialPosts }: { initialPosts: Post[] }) {
               <div className="post-submeta muted">
                 {post.authorName} · {timeAgo(post.createdAt)}
                 {post.patchLabel ? ` · ${post.patchLabel}` : ""}
+                {communitySignalText(post.community) && (
+                  <>
+                    {" · "}
+                    <span className="community-signal" title={COMMUNITY_SIGNAL_TOOLTIP}>
+                      {communitySignalText(post.community)}
+                    </span>
+                  </>
+                )}
               </div>
               <VoteButtons post={post} onUpdate={updatePost} compact />
             </div>

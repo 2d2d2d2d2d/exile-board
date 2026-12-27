@@ -31,6 +31,22 @@ export interface PostSource {
   engagement: Record<string, unknown>;
 }
 
+/**
+ * Aggregate engagement across a card's source threads. Display context and
+ * a small capped ranking term only — never counted as votes.
+ */
+export interface CommunitySignal {
+  threadCount: number;
+  /** Forum thread views, summed across sources. */
+  views: number;
+  /** Forum replies, summed across sources. */
+  replies: number;
+  /** Reddit comments, summed across sources. */
+  comments: number;
+  /** Reddit score, summed across sources. */
+  score: number;
+}
+
 export interface Post {
   id: string;
   game: Game;
@@ -57,6 +73,8 @@ export interface Post {
   isSeeded?: boolean;
   /** Linked community threads, most-engaged first. Absent/empty for user posts. */
   sources?: PostSource[];
+  /** Aggregate source-thread engagement. Null/absent when no sources. */
+  community?: CommunitySignal | null;
 }
 
 export interface SessionUser {

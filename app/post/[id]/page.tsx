@@ -5,6 +5,7 @@ import { VoteButtons } from "@/components/VoteButtons";
 import { CATEGORY_LABELS, STATUS_LABELS } from "@/lib/constants";
 import { getSessionUser } from "@/lib/session";
 import { getPost } from "@/lib/store";
+import { COMMUNITY_SIGNAL_TOOLTIP, communitySignalText } from "@/lib/community";
 import type { PostSource } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -82,6 +83,14 @@ export default async function PostPage(ctx: { params: Promise<{ id: string }> })
             Reported in {post.sources!.length} community thread
             {post.sources!.length === 1 ? "" : "s"}
           </h2>
+          {communitySignalText(post.community) && (
+            <p className="muted">
+              <span className="community-signal" title={COMMUNITY_SIGNAL_TOOLTIP}>
+                {communitySignalText(post.community)}
+              </span>{" "}
+              — total engagement across those threads, for context. It is not board votes.
+            </p>
+          )}
           <ul className="source-list">
             {post.sources!.map((source) => {
               const bits = engagementBits(source);

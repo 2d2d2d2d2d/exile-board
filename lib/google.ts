@@ -1,6 +1,7 @@
 import { randomBytes, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
 import { googleClientId, googleClientSecret, siteUrl } from "./env";
+import { deriveDisplayName } from "./displayName";
 
 /**
  * Google sign-in (OAuth 2.0 authorization-code flow, server-side only).
@@ -142,10 +143,11 @@ export async function exchangeGoogleCode(code: string): Promise<GoogleProfile | 
     return null;
   }
 
-  const emailLocalPart = profile.email?.split("@")[0]?.trim();
   return {
     sub: profile.sub,
-    displayName: profile.name?.trim() || emailLocalPart || "Google exile",
+    // Profile name, else a non-identifying derivation — never the full
+    // email local-part handle.
+    displayName: deriveDisplayName(profile.name, profile.email),
     // email_verified === false was rejected above; only trust the email
     // for admin matching when Google explicitly verified it.
     email:
