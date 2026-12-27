@@ -7,6 +7,7 @@ interface AuthState {
   user: SessionUser | null;
   demoMode: boolean;
   demoLoginAllowed: boolean;
+  googleLoginConfigured: boolean;
   loading: boolean;
   loginPromptOpen: boolean;
   requireLogin: () => boolean; // true if signed in; otherwise opens prompt
@@ -28,6 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [demoMode, setDemoMode] = useState(false);
   const [demoLoginAllowed, setDemoLoginAllowed] = useState(false);
+  const [googleLoginConfigured, setGoogleLoginConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loginPromptOpen, setLoginPromptOpen] = useState(false);
 
@@ -38,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(json.user ?? null);
       setDemoMode(Boolean(json.demoMode));
       setDemoLoginAllowed(Boolean(json.demoLoginAllowed));
+      setGoogleLoginConfigured(Boolean(json.providers?.google));
     } finally {
       setLoading(false);
     }
@@ -73,6 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         demoMode,
         demoLoginAllowed,
+        googleLoginConfigured,
         loading,
         loginPromptOpen,
         requireLogin,
@@ -90,6 +94,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             <p className="muted">
               One account, one vote — that&apos;s what makes the ranking mean something.
             </p>
+            {googleLoginConfigured && (
+              <a className="btn btn-primary btn-block" href="/api/auth/google">
+                Continue with Google
+              </a>
+            )}
             <a className="btn btn-primary btn-block" href="/api/auth/steam">
               Sign in through Steam
             </a>

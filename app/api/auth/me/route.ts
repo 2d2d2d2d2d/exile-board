@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { demoLoginAllowed, isDemoMode } from "@/lib/env";
+import { demoLoginAllowed, googleConfigured, isDemoMode } from "@/lib/env";
 import { getSessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -10,5 +10,6 @@ export async function GET() {
     user,
     demoMode: isDemoMode(),
     demoLoginAllowed: demoLoginAllowed(),
+    providers: { google: googleConfigured() },
   });
 }

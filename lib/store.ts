@@ -413,12 +413,14 @@ export async function moderatePost(
 /* ----------------------------------------------------------------- users */
 
 /**
- * Find or create the app user for an external identity (Steam now, PoE later).
- * The identities table (provider + provider_user_id unique) is what allows
- * linking a PoE account to the same user when GGG OAuth reopens.
+ * Find or create the app user for an external identity (Steam / Google now,
+ * PoE later). The identities table (provider + provider_user_id unique) is
+ * what allows linking a PoE account to the same user when GGG OAuth reopens.
+ * Admin rights stay Steam-only (ADMIN_STEAM_IDS); Google users get
+ * steam_id = null.
  */
 export async function upsertIdentityUser(input: {
-  provider: "steam" | "poe";
+  provider: "steam" | "poe" | "google";
   providerUserId: string;
   displayName: string;
 }): Promise<SessionUser> {

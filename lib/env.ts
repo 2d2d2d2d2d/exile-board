@@ -28,6 +28,19 @@ export function adminSteamIds(): Set<string> {
   );
 }
 
+export function googleClientId(): string | null {
+  return process.env.GOOGLE_CLIENT_ID?.trim() || null;
+}
+
+export function googleClientSecret(): string | null {
+  return process.env.GOOGLE_CLIENT_SECRET?.trim() || null;
+}
+
+/** Google sign-in is offered only when both OAuth credentials are set. */
+export function googleConfigured(): boolean {
+  return Boolean(googleClientId() && googleClientSecret());
+}
+
 export function demoLoginAllowed(): boolean {
   return isDemoMode() || process.env.ALLOW_DEMO_LOGIN === "true";
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useAuth } from "./AuthContext";
 
 export function Header() {
-  const { user, demoMode, demoLoginAllowed, requireLogin, demoLogin, logout, loading } = useAuth();
+  const { user, demoMode, demoLoginAllowed, googleLoginConfigured, requireLogin, demoLogin, logout, loading } = useAuth();
   return (
     <header className="site-header">
       <div className="container header-inner">
@@ -31,6 +31,11 @@ export function Header() {
             </>
           ) : (
             <>
+              {googleLoginConfigured && (
+                <a className="btn" href="/api/auth/google">
+                  Continue with Google
+                </a>
+              )}
               <a className="btn" href="/api/auth/steam">
                 Sign in through Steam
               </a>
