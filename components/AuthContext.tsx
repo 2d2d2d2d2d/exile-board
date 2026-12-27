@@ -9,6 +9,8 @@ interface AuthState {
   demoLoginAllowed: boolean;
   googleLoginConfigured: boolean;
   loading: boolean;
+  authNotice: { kind: "success" | "error"; message: string } | null;
+  dismissAuthNotice: () => void;
   loginPromptOpen: boolean;
   requireLogin: () => boolean; // true if signed in; otherwise opens prompt
   closeLoginPrompt: () => void;
@@ -31,11 +33,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [demoLoginAllowed, setDemoLoginAllowed] = useState(false);
   const [googleLoginConfigured, setGoogleLoginConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [authNoticeKind, setAuthNoticeKind] = useState<"success" | "error" | null>(null);
   const [loginPromptOpen, setLoginPromptOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch("/api/auth/me");
+      // no-store: never let the browser serve a pre-login cached response
+      // after returning from an OAuth redirect.
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
       const json = await res.json();
       setUser(json.user ?? null);
       setDemoMode(Boolean(json.demoMode));
@@ -49,6 +54,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // OAuth callbacks land on /?auth=<provider>-ok|failed|... — surface the
+  // result visibly, then strip the param so a refresh doesn't re-show it.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const auth = params.get("auth");
+    if (!auth) return;
+    if (auth.endsWith("-ok")) {
+      setAuthNoticeKind("success");
+    } else if (
+      auth.endsWith("-failed") ||
+      auth.endsWith("-error") ||
+      auth === "google-not-configured"
+    ) {
+      setAuthNoticeKind("error");
+    }
+    params.delete("auth");
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      window.location.pathname + (query ? `?${query}` : "") + window.location.hash,
+    );
+  }, []);
+
+  const authNotice =
+    authNoticeKind === "success"
+      ? {
+          kind: "success" as const,
+          message: user
+            ? `Signed in — welcome, ${user.displayName}!`
+            : "Signed in — welcome!",
+        }
+      : authNoticeKind === "error"
+        ? {
+            kind: "error" as const,
+            message: "Sign-in didn't complete — please try again.",
+          }
+        : null;
 
   const requireLogin = useCallback(() => {
     if (user) return true;
@@ -78,6 +122,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         demoLoginAllowed,
         googleLoginConfigured,
         loading,
+        authNotice,
+        dismissAuthNotice: () => setAuthNoticeKind(null),
         loginPromptOpen,
         requireLogin,
         closeLoginPrompt: () => setLoginPromptOpen(false),

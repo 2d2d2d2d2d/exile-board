@@ -6,10 +6,16 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const user = await getSessionUser();
-  return NextResponse.json({
-    user,
-    demoMode: isDemoMode(),
-    demoLoginAllowed: demoLoginAllowed(),
-    providers: { google: googleConfigured() },
-  });
+  return NextResponse.json(
+    {
+      user,
+      demoMode: isDemoMode(),
+      demoLoginAllowed: demoLoginAllowed(),
+      providers: { google: googleConfigured() },
+    },
+    // Auth state must never come from HTTP cache: after the OAuth redirect
+    // back to /, a cached pre-login response (user: null) would leave the
+    // header looking signed out even though the session cookie is set.
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

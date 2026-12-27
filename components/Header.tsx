@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useAuth } from "./AuthContext";
 
 export function Header() {
-  const { user, demoMode, demoLoginAllowed, googleLoginConfigured, requireLogin, demoLogin, logout, loading } = useAuth();
+  const { user, demoMode, demoLoginAllowed, googleLoginConfigured, requireLogin, demoLogin, logout, loading, authNotice, dismissAuthNotice } = useAuth();
   return (
     <header className="site-header">
       <div className="container header-inner">
@@ -51,6 +51,21 @@ export function Header() {
           )}
         </nav>
       </div>
+      {authNotice && (
+        <div
+          className={`auth-banner auth-banner-${authNotice.kind}`}
+          role={authNotice.kind === "error" ? "alert" : "status"}
+        >
+          <span>{authNotice.message}</span>
+          <button
+            className="auth-banner-dismiss"
+            onClick={dismissAuthNotice}
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+        </div>
+      )}
       {demoMode && (
         <div className="demo-banner">
           Demo mode — showing seeded <strong>sample data</strong> with a mock login. Connect Supabase
