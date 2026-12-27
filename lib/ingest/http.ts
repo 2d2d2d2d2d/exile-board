@@ -1,5 +1,5 @@
-import { createHash, timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
+import { tokenMatches } from "../adminToken";
 import { ingestAdminToken, isDemoMode } from "../env";
 import { getSessionUser } from "../session";
 import { getOrCreateCuratorUser } from "../store";
@@ -9,14 +9,6 @@ import { IngestError, NotConfiguredError } from "./types";
 /** Shared guards/response helpers so the ingest routes stay thin. */
 
 export type AdminGuard = { user: SessionUser } | { error: NextResponse };
-
-/** Timing-safe token compare (hash first so lengths always match).
- *  The token value is never logged. */
-function tokenMatches(provided: string, expected: string): boolean {
-  const a = createHash("sha256").update(provided).digest();
-  const b = createHash("sha256").update(expected).digest();
-  return timingSafeEqual(a, b);
-}
 
 /**
  * Admin-only gate for ingestion endpoints:

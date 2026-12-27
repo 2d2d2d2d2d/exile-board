@@ -1,1 +1,27 @@
-{"dependencies":{"@supabase/supabase-js":"^2.121.0","next":"^16.5.3","react":"^19.3.1","react-dom":"^19.3.1"},"devDependencies":{"@types/node":"^26.6.12","@types/react":"^19.3.4","@types/react-dom":"^19.3.0","typescript":"^7.1.2"},"engines":{"node":">=20"},"name":"exile-board","private":true,"scripts":{"build":"next build","dev":"next dev","start":"next start","typecheck":"tsc --noEmit"},"version":"0.1.0"}
+{
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "exile-board",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "dev": "next dev",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test \"tests/*.test.ts\""
+  },
+  "version": "0.1.0"
+}

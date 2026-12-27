@@ -29,6 +29,20 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
+## Tests
+
+```bash
+npm test           # node:test unit suite in tests/ (Node >= 22.6)
+```
+
+Covers the pure core logic: community points (views excluded, sqrt, cap,
+idempotent recompute), canonical-URL dedupe, title normalisation /
+similarity / clustering, ranking + trending decay, display-name masking,
+ingestion filter + engagement gate, session codec (tamper/expiry),
+admin-token compare, and vote-kind validation per category. No extra
+dependencies — Node's built-in test runner with type stripping. The
+older `scripts/check-*.mjs` assertion scripts still pass standalone.
+
 ## Going live — exact steps
 
 ### 1. Supabase project + migration

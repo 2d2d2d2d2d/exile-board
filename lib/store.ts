@@ -6,6 +6,7 @@ import { similarityScore, SIMILAR_THRESHOLD } from "./similarity";
 import { sortPosts } from "./ranking";
 import { aggregateCommunity } from "./community";
 import { CURATOR_DISPLAY_NAME, deriveDisplayName, publicAuthorName } from "./displayName";
+import { isValidVoteForCategory } from "./votes";
 import type {
   Category, Game, Post, PostSource, PostStatus, SessionUser, SimilarPost, SortMode, VoteKind,
 } from "./types";
@@ -342,9 +343,7 @@ export async function setVote(
   const post = await getPost(postId, user);
   if (!post) throw new Error("Post not found");
 
-  const validKinds: VoteKind[] =
-    post.category === "bugs" ? ["affected", "cant_reproduce"] : ["support", "oppose"];
-  if (kind !== null && !validKinds.includes(kind)) {
+  if (!isValidVoteForCategory(post.category, kind)) {
     throw new Error(
       post.category === "bugs"
         ? "Bug posts accept 'affected' or 'cant_reproduce' votes"

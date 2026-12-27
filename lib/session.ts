@@ -1,66 +1,20 @@
-import { createHmac, timingSafeEqual } from "crypto";
 import { cookies } from "next/headers";
+import {
+  SESSION_MAX_AGE_SECONDS,
+  decodeSession,
+  encodeSession,
+} from "./sessionCodec";
 import type { SessionUser } from "./types";
 
+/**
+ * Cookie side of sessions. The pure HMAC codec lives in
+ * lib/sessionCodec.ts (unit-testable); this module only adapts it to
+ * Next's cookie store.
+ */
+
 const COOKIE_NAME = "exile_board_session";
-const MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
-interface SessionPayload {
-  uid: string;
-  name: string;
-  poe: string | null;
-  admin: boolean;
-  demo: boolean;
-  exp: number;
-}
-
-function secret(): string {
-  const s = process.env.SESSION_SECRET?.trim();
-  if (s) return s;
-  // Dev/demo fallback so a preview works before env vars are set.
-  // Sessions signed with this are forgeable — set SESSION_SECRET in production.
-  return "dev-only-insecure-session-secret-change-me";
-}
-
-function sign(data: string): string {
-  return createHmac("sha256", secret()).update(data).digest("base64url");
-}
-
-export function encodeSession(user: SessionUser): string {
-  const payload: SessionPayload = {
-    uid: user.id,
-    name: user.displayName,
-    poe: user.poeAccountName,
-    admin: user.isAdmin,
-    demo: user.isDemo,
-    exp: Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS,
-  };
-  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  return `${body}.${sign(body)}`;
-}
-
-export function decodeSession(token: string | undefined | null): SessionUser | null {
-  if (!token) return null;
-  const [body, signature] = token.split(".");
-  if (!body || !signature) return null;
-  const expected = sign(body);
-  const a = Buffer.from(signature);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-  try {
-    const payload = JSON.parse(Buffer.from(body, "base64url").toString()) as SessionPayload;
-    if (!payload.uid || payload.exp < Math.floor(Date.now() / 1000)) return null;
-    return {
-      id: payload.uid,
-      displayName: payload.name,
-      poeAccountName: payload.poe,
-      isAdmin: payload.admin,
-      isDemo: payload.demo,
-    };
-  } catch {
-    return null;
-  }
-}
+export { decodeSession, encodeSession };
 
 export async function getSessionUser(): Promise<SessionUser | null> {
   const store = await cookies();
@@ -74,7 +28,7 @@ export async function setSessionCookie(user: SessionUser): Promise<void> {
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: MAX_AGE_SECONDS,
+    maxAge: SESSION_MAX_AGE_SECONDS,
   });
 }
 

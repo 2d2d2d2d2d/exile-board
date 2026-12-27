@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Category, Game } from "../types";
-import { normaliseTokens, similarityScore } from "../similarity";
+import { normaliseTokens, similarityScore } from "../similarity.ts";
 import type { CandidatePost, IngestItem } from "./types";
 
 /**
