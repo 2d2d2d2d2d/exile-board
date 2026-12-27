@@ -19,7 +19,7 @@ const MAX_ITEMS = 200;
  * Invalid items are reported per-index; valid ones still run.
  */
 export async function POST(req: Request) {
-  const guard = await adminGuard();
+  const guard = await adminGuard(req);
   if ("error" in guard) return guard.error;
 
   const body = await readJsonBody(req);

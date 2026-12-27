@@ -584,6 +584,51 @@ export async function upsertIdentityUser(input: {
   };
 }
 
+export const CURATOR_DISPLAY_NAME = "Exile Board Curator";
+
+/**
+ * System curator user for service-token admin auth (queue-review agent).
+ * Resolved/created by its fixed display_name — identities.provider has no
+ * 'manual' value, so no identity row is attached. Always is_admin.
+ * Throws in demo mode (no users table); callers gate on demo first.
+ */
+export async function getOrCreateCuratorUser(): Promise<SessionUser> {
+  if (isDemoMode()) throw new Error("Curator user unavailable in demo mode");
+  const sb = getSupabase()!;
+  const { data: existing, error: findError } = await sb
+    .from("users")
+    .select("id, display_name, poe_account_name, is_admin")
+    .eq("display_name", CURATOR_DISPLAY_NAME)
+    .limit(1)
+    .maybeSingle();
+  if (findError) throw new Error(`Curator lookup failed: ${findError.message}`);
+  if (existing) {
+    if (!existing.is_admin) {
+      await sb.from("users").update({ is_admin: true }).eq("id", existing.id);
+    }
+    return {
+      id: existing.id as string,
+      displayName: CURATOR_DISPLAY_NAME,
+      poeAccountName: existing.poe_account_name ?? null,
+      isAdmin: true,
+      isDemo: false,
+    };
+  }
+  const { data: created, error: createError } = await sb
+    .from("users")
+    .insert({ display_name: CURATOR_DISPLAY_NAME, is_admin: true })
+    .select("id")
+    .single();
+  if (createError) throw new Error(`Curator creation failed: ${createError.message}`);
+  return {
+    id: created.id as string,
+    displayName: CURATOR_DISPLAY_NAME,
+    poeAccountName: null,
+    isAdmin: true,
+    isDemo: false,
+  };
+}
+
 export function demoUser(): SessionUser {
   // Demo login is an admin so moderation can be exercised in preview.
   return {

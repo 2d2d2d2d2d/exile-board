@@ -208,7 +208,12 @@ published — the pipeline **never auto-publishes** and source engagement
   User-Agent, >=1s between requests, sticky/staff threads skipped). Auth:
   `Authorization: Bearer $CRON_SECRET` (set `CRON_SECRET` in Vercel) or a
   signed-in admin session.
-- **Dedupe:** exact source match refreshes engagement only. Lexical score
+- **Dedupe:** level 1 is canonical URL (host lowercased, query/fragment
+  and trailing `/page/N` stripped): a thread whose normalized URL already
+  exists in `post_sources`, or in `source_items` as linked/queued/
+  published, refreshes engagement only and never creates a second queue
+  entry — even under a different external id. Exact
+  `(source, external_id)` match likewise refreshes only. Then lexical score
   (trigram/full-text RPC + token Jaccard) >= 0.85 auto-links the thread as
   another source on the existing card; 0.55-0.85 is ambiguous — if
   `AI_JUDGE_API_KEY` is set, an OpenAI-compatible model judges same-issue
@@ -233,11 +238,19 @@ published — the pipeline **never auto-publishes** and source engagement
 - **Reddit / curated import:** Reddit's API and RSS are closed to new
   apps, so curated items enter via `POST /api/admin/import`
   (`{items:[{source,externalId,url,title,bodyExcerpt,author,game,category,engagement}]}`,
-  admin session) and run through the same pipeline. Bulk seeding with
+  admin session or curator token, below) and run through the same pipeline. Bulk seeding with
   pre-written cards: `POST /api/admin/seed`
   (`{cards:[{game,category,title,description,tags,sources:[...]}]}`) —
   still dedupe-checked; a >=0.85 title match links sources to the existing
   card instead of creating a duplicate.
+- **Curator service token:** set `INGEST_ADMIN_TOKEN` in Vercel and the
+  queue-review agent can call every `/api/admin/*` endpoint (queue list,
+  queue actions, bulk-reject, import, seed) with header
+  `x-admin-token: <token>` instead of a browser session. Actions are
+  attributed to a dedicated system user, "Exile Board Curator"
+  (`is_admin`), created on first use. Unset token = header auth disabled.
+  The token never bypasses demo mode. Keep the local copy in
+  `.admin-token` (gitignored), never commit or log it.
 - Seeded cards show a "Community-sourced" badge and their source threads
   ("Reported in N community threads") on the post page.
 

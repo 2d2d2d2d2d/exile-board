@@ -14,6 +14,7 @@ import {
   scoreAgainstPosts,
   tokenJaccard,
 } from "./dedupe";
+import { canonicalizeUrl } from "./canonical";
 import { LOW_SIGNAL_REASON, classify, passesEngagementGate } from "./filter";
 import { judgeAmbiguous, type JudgeVerdict } from "./judge";
 import {
@@ -32,8 +33,13 @@ import {
  * Ingestion pipeline: cluster -> filter -> dedupe -> link or queue.
  * NEVER auto-publishes: new candidates wait in the admin review queue
  * (state 'queued') until a human approves them into seeded cards.
- * Re-runs are idempotent via unique(source, external_id) on source_items
- * and post_sources; terminal states (linked/published/rejected) are
+ * Dedupe level 1 is canonical URL (canonical.ts): an item whose normalized
+ * URL already exists in post_sources, or in source_items as
+ * linked/queued/published, is the same thread — engagement is refreshed
+ * and no new queue entry is created, even under a different external_id.
+ * That runs before clustering/similarity/AI judging. Level 0 remains
+ * unique(source, external_id) on source_items and post_sources, which
+ * makes re-runs idempotent; terminal states (linked/published/rejected) are
  * preserved and only engagement/metadata is refreshed. The one exception
  * is low_signal rejections (below the engagement gate / queue-cap
  * overflow): those are re-evaluated every run so a thread whose
@@ -311,6 +317,70 @@ async function findExactSourcePost(
   return (data?.post_id as string | undefined) ?? null;
 }
 
+interface CanonicalPostSource {
+  postId: string;
+  source: string;
+  externalId: string;
+}
+
+/**
+ * Preload canonical-URL maps for dedupe level 1: every post_sources URL,
+ * and source_items URLs already linked/queued/published. Tables are small
+ * (thousands of rows), so in-memory normalized comparison is fine and
+ * avoids a normalized-url column/migration.
+ */
+async function loadCanonicalMaps(sb: SupabaseClient): Promise<{
+  postSources: Map<string, CanonicalPostSource>;
+  sourceItems: Map<string, SourceItemRow>;
+}> {
+  const postSources = new Map<string, CanonicalPostSource>();
+  const { data: psRows, error: psError } = await sb
+    .from("post_sources")
+    .select("post_id, source, external_id, url")
+    .limit(5000);
+  if (psError) throw new Error(`post_sources canonical lookup failed: ${psError.message}`);
+  for (const row of psRows ?? []) {
+    postSources.set(canonicalizeUrl(row.url as string), {
+      postId: row.post_id as string,
+      source: row.source as string,
+      externalId: row.external_id as string,
+    });
+  }
+  const sourceItems = new Map<string, SourceItemRow>();
+  const { data: siRows, error: siError } = await sb
+    .from("source_items")
+    .select("*")
+    .in("state", ["linked", "queued", "published"])
+    .limit(5000);
+  if (siError) throw new Error(`source_items canonical lookup failed: ${siError.message}`);
+  for (const row of (siRows ?? []) as SourceItemRow[]) {
+    const key = canonicalizeUrl(row.url);
+    // Prefer linked/published over queued if duplicates somehow exist.
+    const prev = sourceItems.get(key);
+    if (!prev || (prev.state === "queued" && row.state !== "queued")) {
+      sourceItems.set(key, row);
+    }
+  }
+  return { postSources, sourceItems };
+}
+
+/** Refresh engagement on an existing post_sources row (canonical dup). */
+async function refreshPostSourceEngagement(
+  sb: SupabaseClient,
+  existing: CanonicalPostSource,
+  item: IngestItem,
+): Promise<void> {
+  const { error } = await sb
+    .from("post_sources")
+    .update({
+      engagement: item.engagement ?? {},
+      last_seen_at: new Date().toISOString(),
+    })
+    .eq("source", existing.source)
+    .eq("external_id", existing.externalId);
+  if (error) throw new Error(`post_sources engagement refresh failed: ${error.message}`);
+}
+
 /** True when a rejected row was rejected only for low engagement / queue
  *  cap — those re-enter the pipeline on later runs instead of staying
  *  terminally rejected. */
@@ -356,9 +426,52 @@ export async function runIngestion(
   const thresholds = ingestGateThresholds();
   let newQueuedThisRun = 0;
 
+  // Dedupe level 1 — canonical URL, before clustering/similarity/judging.
+  // Same normalized URL already linked/queued/published = same thread:
+  // refresh engagement, count its existing outcome, create nothing new.
+  // Within-batch canonical duplicates collapse to the highest-engagement
+  // copy. Same (source, external_id) re-runs fall through to the normal
+  // idempotent path below.
+  const canonical = await loadCanonicalMaps(sb);
+  const byCanonical = new Map<string, IngestItem>();
+  for (const item of items) {
+    const key = canonicalizeUrl(item.url);
+    const prev = byCanonical.get(key);
+    if (!prev || engagementScore(item) > engagementScore(prev)) {
+      byCanonical.set(key, item);
+    }
+  }
+  const freshItems: IngestItem[] = [];
+  for (const item of byCanonical.values()) {
+    const key = canonicalizeUrl(item.url);
+    const existingSource = canonical.postSources.get(key);
+    if (
+      existingSource &&
+      !(existingSource.source === item.source && existingSource.externalId === item.externalId)
+    ) {
+      await refreshPostSourceEngagement(sb, existingSource, item);
+      summary.linked++;
+      continue;
+    }
+    const existingItem = canonical.sourceItems.get(key);
+    if (
+      existingItem &&
+      !(existingItem.source === item.source && existingItem.external_id === item.externalId)
+    ) {
+      const { error } = await sb
+        .from("source_items")
+        .update({ engagement: item.engagement ?? {}, updated_at: new Date().toISOString() })
+        .eq("id", existingItem.id);
+      if (error) throw new Error(`source_items engagement refresh failed: ${error.message}`);
+      summary[existingItem.state === "published" ? "published" : existingItem.state === "linked" ? "linked" : "queued"]++;
+      continue;
+    }
+    freshItems.push(item);
+  }
+
   // Highest-engagement clusters first, so the per-run queue cap keeps the
   // strongest candidates and overflows the weakest.
-  const clusters = clusterBatch(items).sort(
+  const clusters = clusterBatch(freshItems).sort(
     (a, b) =>
       Math.max(...b.map(engagementScore)) - Math.max(...a.map(engagementScore)),
   );
@@ -846,6 +959,7 @@ export async function seedCards(
   cards: SeedCardInput[],
 ): Promise<SeedCardResult[]> {
   const sb = requireSupabase();
+  const canonical = await loadCanonicalMaps(sb);
   const results: SeedCardResult[] = [];
 
   for (const [index, card] of cards.entries()) {
@@ -897,6 +1011,26 @@ export async function seedCards(
       result.postId = postId;
 
       for (const sourceItem of sources) {
+        // Canonical-URL dedupe first: same thread under another
+        // external_id already attached somewhere is never duplicated.
+        const canonicalExisting = canonical.postSources.get(canonicalizeUrl(sourceItem.url));
+        if (
+          canonicalExisting &&
+          !(canonicalExisting.source === sourceItem.source &&
+            canonicalExisting.externalId === sourceItem.externalId)
+        ) {
+          if (canonicalExisting.postId === postId) {
+            await refreshPostSourceEngagement(sb, canonicalExisting, sourceItem);
+            result.sourcesLinked++;
+          } else {
+            result.skippedSources.push({
+              source: sourceItem.source,
+              externalId: sourceItem.externalId,
+              existingPostId: canonicalExisting.postId,
+            });
+          }
+          continue;
+        }
         const existingPostId = await findExactSourcePost(sb, sourceItem);
         if (existingPostId && existingPostId !== postId) {
           result.skippedSources.push({

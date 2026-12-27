@@ -16,7 +16,7 @@ const MAX_CARDS = 100;
  * are returned; one bad card does not abort the batch.
  */
 export async function POST(req: Request) {
-  const guard = await adminGuard();
+  const guard = await adminGuard(req);
   if ("error" in guard) return guard.error;
 
   const body = await readJsonBody(req);

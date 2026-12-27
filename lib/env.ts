@@ -90,6 +90,14 @@ export function cronSecret(): string | null {
   return process.env.CRON_SECRET?.trim() || null;
 }
 
+/** Service token for the queue-review curator agent: requests to
+ *  /api/admin/* with a matching `x-admin-token` header act as the system
+ *  curator user (lib/store.ts getOrCreateCuratorUser). Unset = header auth
+ *  disabled; only signed-in admin sessions work. Never log the token. */
+export function ingestAdminToken(): string | null {
+  return process.env.INGEST_ADMIN_TOKEN?.trim() || null;
+}
+
 /** Optional LLM judge for the ambiguous dedupe band (lib/ingest/judge.ts).
  *  Any OpenAI-compatible chat-completions endpoint works. Unset key = judge
  *  disabled; ambiguous items simply stay in the review queue. */

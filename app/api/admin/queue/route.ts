@@ -9,8 +9,8 @@ export const dynamic = "force-dynamic";
  * engagement desc (signal first, max 100), each with its candidate card
  * summary when one was matched.
  */
-export async function GET() {
-  const guard = await adminGuard();
+export async function GET(req: Request) {
+  const guard = await adminGuard(req);
   if ("error" in guard) return guard.error;
   try {
     const items = await listQueue(100);

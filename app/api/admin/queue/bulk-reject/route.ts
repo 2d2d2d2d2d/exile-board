@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  * Returns { ok, rejected, remaining }.
  */
 export async function POST(req: Request) {
-  const guard = await adminGuard();
+  const guard = await adminGuard(req);
   if ("error" in guard) return guard.error;
 
   const body = await readJsonBody(req);

@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
  *   { action: "reject" }        Drop it from the queue permanently.
  */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const guard = await adminGuard();
+  const guard = await adminGuard(req);
   if ("error" in guard) return guard.error;
   const { id } = await ctx.params;
 
