@@ -12,8 +12,9 @@ posting (lexical similarity only — no AI).
 - **Next.js** (App Router, TypeScript, plain CSS) — deploy target: **Vercel**
 - **Supabase Postgres** — accessed server-side only with the secret/service-role
   key; RLS is enabled with no anon policies
-- **Steam OpenID** and optional **Google OAuth** login now; **PoE OAuth**
-  linking later (GGG registration is currently closed — see `lib/poe.ts`)
+- **Google OAuth** login now, **Reddit OAuth** code gated behind env
+  config, and **PoE OAuth** linking later (GGG registration is currently
+  closed — see `lib/poe.ts`). Steam login was removed 2026-12-27.
 
 ## Demo mode (no setup)
 
@@ -36,7 +37,9 @@ npm run dev        # http://localhost:3000
 2. Open **SQL Editor**, paste the contents of
    `supabase/migrations/0001_init.sql`, and run it. Then run
    `supabase/migrations/0002_google_identity.sql` (allows the `google`
-   identity provider). This creates all tables,
+   identity provider), then `supabase/migrations/0003_remove_steam_add_reddit.sql`
+   (providers become google/poe/reddit; drops the old Steam id column).
+   This creates all tables,
    the vote-counter trigger, `similar_posts` and `merge_posts` RPCs, and
    locks everything down with RLS.
 3. In **Project Settings → API**, copy the **Project URL** and the
@@ -50,18 +53,19 @@ in Vercel (**Project → Settings → Environment Variables**) for production:
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `NEXT_PUBLIC_SITE_URL` | yes | Public base URL, no trailing slash. Must match the real domain in production (Steam OpenID return URL is derived from it). |
+| `NEXT_PUBLIC_SITE_URL` | yes | Public base URL, no trailing slash. Must match the real domain in production (OAuth redirect URIs are derived from it). |
 | `SESSION_SECRET` | yes (prod) | `openssl rand -hex 32`. Signs session cookies. Without it a forgeable dev fallback is used. |
 | `SUPABASE_URL` | for live mode | Project URL from step 1. |
 | `SUPABASE_SECRET_KEY` | for live mode | Secret/service-role key. `SUPABASE_SERVICE_ROLE_KEY` also accepted. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | optional | Enables "Continue with Google". Both must be set; see step 5. |
-| `STEAM_API_KEY` | optional | Only fetches Steam display names; login works without it. https://steamcommunity.com/dev/apikey |
-| `ADMIN_STEAM_IDS` | recommended | Comma-separated SteamID64s with moderation rights (status, merge, remove). |
+| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | optional | Enables "Continue with Reddit". Both must be set; see step 5. |
+| `REDDIT_USER_AGENT` | optional | User-Agent sent to Reddit's API. Has a sensible default. |
+| `ADMIN_EMAILS` | recommended | Comma-separated emails with moderation rights (status, merge, remove), matched against the verified email from Google sign-in. |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | optional | Cloudflare Turnstile anti-bot on post creation. Note: the widget itself still needs to be added to the form; server verification is already wired. |
 | `ALLOW_DEMO_LOGIN` | no | Leave unset in production. `true` re-enables mock login even with Supabase configured. |
 
 When `SUPABASE_URL` + `SUPABASE_SECRET_KEY` are set, demo mode turns off
-automatically: real posts/votes/users in Postgres, Steam/Google login.
+automatically: real posts/votes/users in Postgres, Google (and Reddit, if configured) login.
 
 ### 3. Vercel project
 
@@ -72,18 +76,15 @@ automatically: real posts/votes/users in Postgres, Steam/Google login.
 4. Add your domain under **Project → Settings → Domains**, and set
    `NEXT_PUBLIC_SITE_URL` to `https://your-domain` (redeploy after changing).
 
-### 4. Steam login notes
+### 4. Admin rights
 
-- Flow: `/api/auth/steam` redirects to `steamcommunity.com/openid`; the
-  callback verifies Steam's signed assertion server-side
-  (`check_authentication`) before trusting the SteamID64. Passwords are never
-  seen by this site.
-- `NEXT_PUBLIC_SITE_URL` must be the exact public origin, or Steam will
-  reject the return URL.
-- To make yourself admin: sign in once, find your SteamID64 (your profile
-  URL / steamid.io), put it in `ADMIN_STEAM_IDS`, redeploy.
+Admin/moderation rights (status, merge, remove) come from `ADMIN_EMAILS`:
+a comma-separated list matched against the **verified email** from Google
+sign-in. Put your own email there, redeploy, and sign in with Google.
+An `is_admin` flag already stored in the DB is preserved (OR-merged), so
+removing an email from the env never silently demotes an existing admin.
 
-### 5. Google login setup (optional)
+### 5. Google login setup
 
 Google sign-in only appears when `GOOGLE_CLIENT_ID` and
 `GOOGLE_CLIENT_SECRET` are both set. To create them:
@@ -110,10 +111,28 @@ Flow notes: `/api/auth/google` redirects to Google with a random `state`
 (kept in a short-lived httpOnly cookie, verified on callback for CSRF); the
 callback exchanges the code server-side and reads the profile from Google's
 userinfo endpoint — the stable `sub` claim is the identity id, so changing
-your Google email/name never creates a duplicate account. Admin rights stay
-Steam-only (`ADMIN_STEAM_IDS`).
+your Google email/name never creates a duplicate account. The verified
+email is used only for the `ADMIN_EMAILS` admin check.
 
-### 6. PoE OAuth (future)
+### 6. Reddit login (optional, gated)
+
+Reddit sign-in code is in place but **hidden unless both
+`REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET` are set**. Reddit closed new
+public API access requests on 2026-10-31, so this only activates if you
+already have (or later obtain) credentials from an approved Reddit app —
+there is currently no self-serve way to get new ones.
+
+If you have credentials: create/select a **web app** whose redirect URI is
+exactly `{NEXT_PUBLIC_SITE_URL}/api/auth/reddit/callback`, copy the client
+id/secret into Vercel (Production + Preview) and/or `.env.local`, optionally
+set `REDDIT_USER_AGENT` to a unique descriptive value, then redeploy.
+Flow: `/api/auth/reddit` redirects to Reddit (`identity` scope only,
+temporary token, random `state` in an httpOnly cookie verified on
+callback); the callback exchanges the code server-side with HTTP Basic
+client credentials and reads `/api/v1/me` — the profile `id` is the
+identity id, the username is the display name. No Reddit token is stored.
+
+### 7. PoE OAuth (future)
 
 GGG's developer docs currently say new OAuth applications can't be processed,
 so there is no client ID yet. `lib/poe.ts` documents the full integration
@@ -140,12 +159,13 @@ match boosts the score.
 
 ```
 app/                  pages + API routes (posts, vote, report, moderate,
-                      similar, auth/steam, auth/google, auth/poe, auth/demo, auth/me)
+                      similar, auth/google, auth/reddit, auth/poe, auth/demo, auth/me)
 components/           Board, VoteButtons, NewPostForm, Header, AuthContext
 lib/                  types, constants, similarity, ranking, seed (sample
                       data), store (demo + Supabase data layer), session,
-                      steam, google, poe (placeholder), env, ratelimit
-supabase/migrations/  0001_init.sql, 0002_google_identity.sql
+                      google, reddit, poe (placeholder), env, ratelimit
+supabase/migrations/  0001_init.sql, 0002_google_identity.sql,
+                      0003_remove_steam_add_reddit.sql
 ```
 
 ## Known limitations (MVP)

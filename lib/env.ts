@@ -19,11 +19,12 @@ export function siteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000").replace(/\/$/, "");
 }
 
-export function adminSteamIds(): Set<string> {
+/** Comma-separated emails (lowercased) that get admin/moderation rights. */
+export function adminEmails(): Set<string> {
   return new Set(
-    (process.env.ADMIN_STEAM_IDS ?? "")
+    (process.env.ADMIN_EMAILS ?? "")
       .split(",")
-      .map((s) => s.trim())
+      .map((s) => s.trim().toLowerCase())
       .filter(Boolean),
   );
 }
@@ -39,6 +40,26 @@ export function googleClientSecret(): string | null {
 /** Google sign-in is offered only when both OAuth credentials are set. */
 export function googleConfigured(): boolean {
   return Boolean(googleClientId() && googleClientSecret());
+}
+
+export function redditClientId(): string | null {
+  return process.env.REDDIT_CLIENT_ID?.trim() || null;
+}
+
+export function redditClientSecret(): string | null {
+  return process.env.REDDIT_CLIENT_SECRET?.trim() || null;
+}
+
+export function redditUserAgent(): string {
+  return (
+    process.env.REDDIT_USER_AGENT?.trim() ||
+    "web:exile-board:0.1 (by /u/exileboard)"
+  );
+}
+
+/** Reddit sign-in is offered only when both OAuth credentials are set. */
+export function redditConfigured(): boolean {
+  return Boolean(redditClientId() && redditClientSecret());
 }
 
 export function demoLoginAllowed(): boolean {

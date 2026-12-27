@@ -8,6 +8,7 @@ interface AuthState {
   demoMode: boolean;
   demoLoginAllowed: boolean;
   googleLoginConfigured: boolean;
+  redditLoginConfigured: boolean;
   loading: boolean;
   authNotice: { kind: "success" | "error"; message: string } | null;
   dismissAuthNotice: () => void;
@@ -32,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [demoMode, setDemoMode] = useState(false);
   const [demoLoginAllowed, setDemoLoginAllowed] = useState(false);
   const [googleLoginConfigured, setGoogleLoginConfigured] = useState(false);
+  const [redditLoginConfigured, setRedditLoginConfigured] = useState(false);
   const [loading, setLoading] = useState(true);
   const [authNoticeKind, setAuthNoticeKind] = useState<"success" | "error" | null>(null);
   const [authNoticeReason, setAuthNoticeReason] = useState<string | null>(null);
@@ -47,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDemoMode(Boolean(json.demoMode));
       setDemoLoginAllowed(Boolean(json.demoLoginAllowed));
       setGoogleLoginConfigured(Boolean(json.providers?.google));
+      setRedditLoginConfigured(Boolean(json.providers?.reddit));
     } finally {
       setLoading(false);
     }
@@ -67,7 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } else if (
       auth.endsWith("-failed") ||
       auth.endsWith("-error") ||
-      auth === "google-not-configured"
+      auth.endsWith("-not-configured")
     ) {
       setAuthNoticeKind("error");
       // Allowlist only, so arbitrary URL text never lands in the banner.
@@ -130,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         demoMode,
         demoLoginAllowed,
         googleLoginConfigured,
+        redditLoginConfigured,
         loading,
         authNotice,
         dismissAuthNotice: () => {
@@ -157,9 +161,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 Continue with Google
               </a>
             )}
-            <a className="btn btn-primary btn-block" href="/api/auth/steam">
-              Sign in through Steam
-            </a>
+            {redditLoginConfigured && (
+              <a className="btn btn-primary btn-block" href="/api/auth/reddit">
+                Continue with Reddit
+              </a>
+            )}
             <button className="btn btn-block" disabled title="GGG OAuth registration is currently closed">
               Sign in with Path of Exile account (coming when GGG reopens OAuth registration)
             </button>

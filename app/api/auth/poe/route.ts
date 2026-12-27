@@ -11,7 +11,7 @@ export async function GET() {
   return NextResponse.json(
     {
       error:
-        "Path of Exile account login is not available yet: GGG OAuth application registration is currently closed. Sign in with Steam for now; PoE account linking will be added when registration reopens.",
+        "Path of Exile account login is not available yet: GGG OAuth application registration is currently closed. Sign in with Google for now; PoE account linking will be added when registration reopens.",
       registrationOpen: POE_OAUTH_STATUS.registrationOpen,
       configured: poeOAuthConfigured(),
       plannedScope: POE_OAUTH_STATUS.scope,

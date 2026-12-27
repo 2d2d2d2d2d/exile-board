@@ -20,7 +20,7 @@
  *            (code exchange; codes last 30 seconds; access tokens 28 days,
  *             refresh tokens 90 days, stored server-side only)
  *  4. On success, call upsertIdentityUser({ provider: "poe", ... }) — or, if
- *     the user is already signed in via Steam, insert an identities row
+ *     the user is already signed in via Google/Reddit, insert an identities row
  *     linking the PoE account to the existing user and set
  *     users.poe_account_name. Votes already cast stay with that user, so
  *     linking cannot double-vote.

@@ -79,6 +79,8 @@ export interface GoogleProfile {
   /** Stable Google account id (`sub` claim). Never use email as the id. */
   sub: string;
   displayName: string;
+  /** Verified email, when Google returned one. Used only for admin checks. */
+  email: string | null;
 }
 
 /** Exchange the authorization code and fetch the profile. Null on failure. */
@@ -144,5 +146,11 @@ export async function exchangeGoogleCode(code: string): Promise<GoogleProfile | 
   return {
     sub: profile.sub,
     displayName: profile.name?.trim() || emailLocalPart || "Google exile",
+    // email_verified === false was rejected above; only trust the email
+    // for admin matching when Google explicitly verified it.
+    email:
+      profile.email_verified === true && profile.email
+        ? profile.email.trim().toLowerCase()
+        : null,
   };
 }

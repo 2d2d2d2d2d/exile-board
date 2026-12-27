@@ -39,6 +39,7 @@ export async function GET(req: Request) {
       provider: "google",
       providerUserId: profile.sub,
       displayName: profile.displayName,
+      email: profile.email,
     });
     await setSessionCookie(user);
     return NextResponse.redirect(`${siteUrl()}/?auth=google-ok`, 302);

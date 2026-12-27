@@ -8,7 +8,6 @@ const MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
 interface SessionPayload {
   uid: string;
   name: string;
-  steamId: string | null;
   poe: string | null;
   admin: boolean;
   demo: boolean;
@@ -31,7 +30,6 @@ export function encodeSession(user: SessionUser): string {
   const payload: SessionPayload = {
     uid: user.id,
     name: user.displayName,
-    steamId: user.steamId,
     poe: user.poeAccountName,
     admin: user.isAdmin,
     demo: user.isDemo,
@@ -55,7 +53,6 @@ export function decodeSession(token: string | undefined | null): SessionUser | n
     return {
       id: payload.uid,
       displayName: payload.name,
-      steamId: payload.steamId,
       poeAccountName: payload.poe,
       isAdmin: payload.admin,
       isDemo: payload.demo,

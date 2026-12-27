@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useAuth } from "./AuthContext";
 
 export function Header() {
-  const { user, demoMode, demoLoginAllowed, googleLoginConfigured, requireLogin, demoLogin, logout, loading, authNotice, dismissAuthNotice } = useAuth();
+  const { user, demoMode, demoLoginAllowed, googleLoginConfigured, redditLoginConfigured, requireLogin, demoLogin, logout, loading, authNotice, dismissAuthNotice } = useAuth();
   return (
     <header className="site-header">
       <div className="container header-inner">
@@ -19,7 +19,7 @@ export function Header() {
             <span className="muted">…</span>
           ) : user ? (
             <>
-              <span className="user-chip" title={user.steamId ? `SteamID ${user.steamId}` : undefined}>
+              <span className="user-chip">
                 {user.displayName}
                 {user.isAdmin && <span className="badge badge-admin">admin</span>}
                 {user.isDemo && <span className="badge">demo</span>}
@@ -36,9 +36,11 @@ export function Header() {
                   Continue with Google
                 </a>
               )}
-              <a className="btn" href="/api/auth/steam">
-                Sign in through Steam
-              </a>
+              {redditLoginConfigured && (
+                <a className="btn" href="/api/auth/reddit">
+                  Continue with Reddit
+                </a>
+              )}
               {demoLoginAllowed && (
                 <button className="btn btn-ghost" onClick={() => void demoLogin()}>
                   Demo login

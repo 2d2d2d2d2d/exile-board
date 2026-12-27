@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { demoLoginAllowed, googleConfigured, isDemoMode } from "@/lib/env";
+import { demoLoginAllowed, googleConfigured, isDemoMode, redditConfigured } from "@/lib/env";
 import { getSessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ export async function GET() {
       user,
       demoMode: isDemoMode(),
       demoLoginAllowed: demoLoginAllowed(),
-      providers: { google: googleConfigured() },
+      providers: { google: googleConfigured(), reddit: redditConfigured() },
     },
     // Auth state must never come from HTTP cache: after the OAuth redirect
     // back to /, a cached pre-login response (user: null) would leave the

@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { adminSteamIds, isDemoMode } from "./env";
+import { adminEmails, isDemoMode } from "./env";
 import { getSupabase } from "./supabase";
 import { seedPosts } from "./seed";
 import { similarityScore, SIMILAR_THRESHOLD } from "./similarity";
@@ -413,24 +413,35 @@ export async function moderatePost(
 /* ----------------------------------------------------------------- users */
 
 /**
- * Find or create the app user for an external identity (Steam / Google now,
- * PoE later). The identities table (provider + provider_user_id unique) is
- * what allows linking a PoE account to the same user when GGG OAuth reopens.
- * Admin rights stay Steam-only (ADMIN_STEAM_IDS); Google users get
- * steam_id = null.
+ * Find or create the app user for an external identity (Google / Reddit
+ * now, PoE later). The identities table (provider + provider_user_id
+ * unique) is what allows linking a PoE account to the same user when GGG
+ * OAuth reopens.
+ *
+ * Admin rights come from ADMIN_EMAILS (matched against the verified email
+ * from the identity provider, currently Google) and are OR-preserved with
+ * any is_admin already stored in the DB, so removing an email from the env
+ * never silently demotes an existing admin row.
+ *
+ * Plain queries only — no embedded PostgREST join. The previous
+ * identities->users(...) embed resolved to a wrong users shape in
+ * production and broke every Google sign-in at the upsert step.
  */
 export async function upsertIdentityUser(input: {
-  provider: "steam" | "poe" | "google";
+  provider: "google" | "poe" | "reddit";
   providerUserId: string;
   displayName: string;
+  /** Verified email from the provider, when available (admin matching). */
+  email?: string | null;
 }): Promise<SessionUser> {
-  const isAdmin = input.provider === "steam" && adminSteamIds().has(input.providerUserId);
+  const isAdmin = Boolean(
+    input.email && adminEmails().has(input.email.trim().toLowerCase()),
+  );
 
   if (isDemoMode()) {
     return {
       id: `demo-${input.provider}-${input.providerUserId}`,
       displayName: input.displayName,
-      steamId: input.provider === "steam" ? input.providerUserId : null,
       poeAccountName: input.provider === "poe" ? input.providerUserId : null,
       isAdmin,
       isDemo: true,
@@ -440,28 +451,31 @@ export async function upsertIdentityUser(input: {
   const sb = getSupabase()!;
   const { data: existing, error: findError } = await sb
     .from("identities")
-    .select("user_id, users(display_name, steam_id, poe_account_name, is_admin)")
+    .select("user_id")
     .eq("provider", input.provider)
     .eq("provider_user_id", input.providerUserId)
     .maybeSingle();
   if (findError) throw new Error(`Identity lookup failed: ${findError.message}`);
 
   if (existing) {
-    const u = (existing as unknown as {
-      user_id: string;
-      users: { display_name: string; steam_id: string | null; poe_account_name: string | null; is_admin: boolean } | null;
-    });
+    const userId = existing.user_id as string;
+    const { data: existingUser, error: userError } = await sb
+      .from("users")
+      .select("display_name, poe_account_name, is_admin")
+      .eq("id", userId)
+      .maybeSingle();
+    if (userError) throw new Error(`User lookup failed: ${userError.message}`);
+    const mergedAdmin = isAdmin || Boolean(existingUser?.is_admin);
     // Keep display name / admin flag fresh.
     await sb
       .from("users")
-      .update({ display_name: input.displayName, is_admin: isAdmin || (u.users?.is_admin ?? false) })
-      .eq("id", u.user_id);
+      .update({ display_name: input.displayName, is_admin: mergedAdmin })
+      .eq("id", userId);
     return {
-      id: u.user_id,
+      id: userId,
       displayName: input.displayName,
-      steamId: u.users?.steam_id ?? (input.provider === "steam" ? input.providerUserId : null),
-      poeAccountName: u.users?.poe_account_name ?? null,
-      isAdmin: isAdmin || (u.users?.is_admin ?? false),
+      poeAccountName: existingUser?.poe_account_name ?? null,
+      isAdmin: mergedAdmin,
       isDemo: false,
     };
   }
@@ -470,7 +484,6 @@ export async function upsertIdentityUser(input: {
     .from("users")
     .insert({
       display_name: input.displayName,
-      steam_id: input.provider === "steam" ? input.providerUserId : null,
       poe_account_name: input.provider === "poe" ? input.providerUserId : null,
       is_admin: isAdmin,
     })
@@ -488,7 +501,6 @@ export async function upsertIdentityUser(input: {
   return {
     id: created.id as string,
     displayName: input.displayName,
-    steamId: input.provider === "steam" ? input.providerUserId : null,
     poeAccountName: input.provider === "poe" ? input.providerUserId : null,
     isAdmin,
     isDemo: false,
@@ -500,7 +512,6 @@ export function demoUser(): SessionUser {
   return {
     id: "demo-user",
     displayName: "Demo Exile",
-    steamId: null,
     poeAccountName: null,
     isAdmin: true,
     isDemo: true,

@@ -1,0 +1,52 @@
+import { NextResponse } from "next/server";
+import { siteUrl } from "@/lib/env";
+import { exchangeRedditCode, verifyAndClearRedditState } from "@/lib/reddit";
+import { setSessionCookie } from "@/lib/session";
+import { upsertIdentityUser } from "@/lib/store";
+
+export const dynamic = "force-dynamic";
+
+type FailReason = "state" | "code" | "exchange" | "upsert";
+
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  // Distinct reasons so a failed sign-in is diagnosable from the landing URL
+  // and the banner; no secrets or tokens are ever included.
+  const failed = (reason: FailReason) =>
+    NextResponse.redirect(`${siteUrl()}/?auth=reddit-failed&reason=${reason}`, 302);
+
+  // CSRF check first; this also clears the one-time state cookie.
+  const stateOk = await verifyAndClearRedditState(url.searchParams.get("state"));
+  if (!stateOk) return failed("state");
+
+  const code = url.searchParams.get("code");
+  if (!code || url.searchParams.get("error")) return failed("code");
+
+  let profile;
+  try {
+    profile = await exchangeRedditCode(code);
+  } catch (err) {
+    console.error(
+      "reddit callback: code exchange threw:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return failed("exchange");
+  }
+  if (!profile) return failed("exchange");
+
+  try {
+    const user = await upsertIdentityUser({
+      provider: "reddit",
+      providerUserId: profile.id,
+      displayName: profile.displayName,
+    });
+    await setSessionCookie(user);
+    return NextResponse.redirect(`${siteUrl()}/?auth=reddit-ok`, 302);
+  } catch (err) {
+    console.error(
+      "reddit callback: upsert/session failed:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return failed("upsert");
+  }
+}

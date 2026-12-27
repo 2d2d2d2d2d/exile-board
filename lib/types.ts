@@ -45,7 +45,6 @@ export interface Post {
 export interface SessionUser {
   id: string;
   displayName: string;
-  steamId: string | null;
   poeAccountName: string | null;
   isAdmin: boolean;
   isDemo: boolean;
