@@ -78,12 +78,17 @@ interface PostRow {
   duplicate_of: string | null;
   removed: boolean;
   created_at: string;
-  users: { display_name: string } | null;
+  author: { display_name: string } | null;
   post_tags: { tags: { name: string } | null }[] | null;
 }
 
+// Embeds name their FK explicitly: a bare users(...) is ambiguous to
+// PostgREST because posts reaches users via author_id directly AND via
+// votes/follows/reports junction paths ("more than one relationship was
+// found for 'posts' and 'users'"). FK names are Postgres defaults from
+// migration 0001 (table_column_fkey).
 const POST_SELECT =
-  "id,game,category,title,description,status,author_id,patch_label,affected_count,cant_reproduce_count,support_count,oppose_count,duplicate_of,removed,created_at,users(display_name),post_tags(tags(name))";
+  "id,game,category,title,description,status,author_id,patch_label,affected_count,cant_reproduce_count,support_count,oppose_count,duplicate_of,removed,created_at,author:users!posts_author_id_fkey(display_name),post_tags!post_tags_post_id_fkey(tags!post_tags_tag_id_fkey(name))";
 
 function rowToPost(row: PostRow, myVote: VoteKind | null): Post {
   return {
@@ -94,7 +99,7 @@ function rowToPost(row: PostRow, myVote: VoteKind | null): Post {
     description: row.description,
     status: row.status,
     tags: (row.post_tags ?? []).map((pt) => pt.tags?.name).filter((n): n is string => Boolean(n)),
-    authorName: row.users?.display_name ?? "Unknown exile",
+    authorName: row.author?.display_name ?? "Unknown exile",
     authorId: row.author_id,
     patchLabel: row.patch_label,
     createdAt: row.created_at,
