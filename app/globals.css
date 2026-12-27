@@ -319,8 +319,41 @@ textarea.text-input { resize: vertical; }
   padding: 24px;
   max-width: 420px;
   width: 100%;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
 }
 .modal h2 { margin-top: 0; }
+
+/* email auth form (in login modal) */
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  margin: 16px 0 4px;
+}
+.auth-divider::before, .auth-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border-soft);
+}
+.auth-tabs { display: flex; gap: 8px; margin: 12px 0; }
+.auth-tab {
+  flex: 1;
+  font: inherit;
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.auth-tab:hover { color: var(--text); border-color: var(--accent); }
+.auth-tab-active { background: var(--bg-raised); color: var(--accent-strong); border-color: var(--accent); }
+.auth-form { display: grid; gap: 12px; }
+.auth-form .field > label { font-weight: bold; }
+.form-error { color: #f0b3a6; margin: 0; }
+.form-notice { color: #a5d6a7; margin: 0; }
 
 /* footer */
 .site-footer {

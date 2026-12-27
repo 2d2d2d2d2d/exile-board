@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useAuth } from "./AuthContext";
 
 export function Header() {
-  const { user, demoMode, demoLoginAllowed, googleLoginConfigured, redditLoginConfigured, requireLogin, demoLogin, logout, loading, authNotice, dismissAuthNotice } = useAuth();
+  const { user, demoMode, demoLoginAllowed, googleLoginConfigured, redditLoginConfigured, emailLoginConfigured, requireLogin, demoLogin, logout, loading, authNotice, dismissAuthNotice } = useAuth();
   return (
     <header className="site-header">
       <div className="container header-inner">
@@ -40,6 +40,11 @@ export function Header() {
                 <a className="btn" href="/api/auth/reddit">
                   Continue with Reddit
                 </a>
+              )}
+              {emailLoginConfigured && (
+                <button className="btn" onClick={() => requireLogin()}>
+                  Sign in with email
+                </button>
               )}
               {demoLoginAllowed && (
                 <button className="btn btn-ghost" onClick={() => void demoLogin()}>

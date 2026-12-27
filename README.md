@@ -38,13 +38,16 @@ npm run dev        # http://localhost:3000
    `supabase/migrations/0001_init.sql`, and run it. Then run
    `supabase/migrations/0002_google_identity.sql` (allows the `google`
    identity provider), then `supabase/migrations/0003_remove_steam_add_reddit.sql`
-   (providers become google/poe/reddit; drops the old Steam id column).
+   (providers become google/poe/reddit; drops the old Steam id column), then
+   `supabase/migrations/0004_email_identity.sql` (adds the `email` provider
+   for email+password accounts).
    This creates all tables,
    the vote-counter trigger, `similar_posts` and `merge_posts` RPCs, and
    locks everything down with RLS.
-3. In **Project Settings → API**, copy the **Project URL** and the
-   **secret / service_role key**. The secret key is server-only — never put
-   it in client code or commit it.
+3. In **Project Settings → API**, copy the **Project URL**, the
+   **secret / service_role key**, and the **publishable (anon) key** (the
+   last one enables email+password accounts, step 6). The secret key is
+   server-only — never put it in client code or commit it.
 
 ### 2. Environment variables
 
@@ -57,15 +60,17 @@ in Vercel (**Project → Settings → Environment Variables**) for production:
 | `SESSION_SECRET` | yes (prod) | `openssl rand -hex 32`. Signs session cookies. Without it a forgeable dev fallback is used. |
 | `SUPABASE_URL` | for live mode | Project URL from step 1. |
 | `SUPABASE_SECRET_KEY` | for live mode | Secret/service-role key. `SUPABASE_SERVICE_ROLE_KEY` also accepted. |
+| `SUPABASE_PUBLISHABLE_KEY` | for email accounts | Publishable (anon) key; enables email+password sign-up/sign-in via Supabase Auth. See step 6. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | optional | Enables "Continue with Google". Both must be set; see step 5. |
-| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | optional | Enables "Continue with Reddit". Both must be set; see step 5. |
+| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | optional | Enables "Continue with Reddit". Both must be set; see step 7. |
 | `REDDIT_USER_AGENT` | optional | User-Agent sent to Reddit's API. Has a sensible default. |
-| `ADMIN_EMAILS` | recommended | Comma-separated emails with moderation rights (status, merge, remove), matched against the verified email from Google sign-in. |
+| `ADMIN_EMAILS` | recommended | Comma-separated emails with moderation rights (status, merge, remove), matched against the verified email from Google or email-account sign-in. |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | optional | Cloudflare Turnstile anti-bot on post creation. Note: the widget itself still needs to be added to the form; server verification is already wired. |
 | `ALLOW_DEMO_LOGIN` | no | Leave unset in production. `true` re-enables mock login even with Supabase configured. |
 
 When `SUPABASE_URL` + `SUPABASE_SECRET_KEY` are set, demo mode turns off
-automatically: real posts/votes/users in Postgres, Google (and Reddit, if configured) login.
+automatically: real posts/votes/users in Postgres, Google login (plus
+email+password and Reddit when configured).
 
 ### 3. Vercel project
 
@@ -80,7 +85,11 @@ automatically: real posts/votes/users in Postgres, Google (and Reddit, if config
 
 Admin/moderation rights (status, merge, remove) come from `ADMIN_EMAILS`:
 a comma-separated list matched against the **verified email** from Google
-sign-in. Put your own email there, redeploy, and sign in with Google.
+sign-in or a confirmed email+password account. Put your own email there,
+redeploy, and sign in. (A dedicated admin/test email account works the same
+way: create it through the normal sign-up flow — or auto-confirm it in the
+Supabase dashboard under **Authentication → Users** — and list its email in
+`ADMIN_EMAILS`.)
 An `is_admin` flag already stored in the DB is preserved (OR-merged), so
 removing an email from the env never silently demotes an existing admin.
 
@@ -114,7 +123,48 @@ userinfo endpoint — the stable `sub` claim is the identity id, so changing
 your Google email/name never creates a duplicate account. The verified
 email is used only for the `ADMIN_EMAILS` admin check.
 
-### 6. Reddit login (optional, gated)
+### 6. Email + password accounts
+
+Email accounts are handled by **Supabase Auth** — we never hash/store
+passwords or send mail ourselves. Sign-up creates the account and Supabase
+emails a confirmation link; clicking it lands back on
+`{NEXT_PUBLIC_SITE_URL}/?auth=email-confirmed`, after which the user signs
+in with email + password. The Supabase Auth user id is stored as an `email`
+identity, same model as the OAuth providers.
+
+Setup:
+
+1. Run `supabase/migrations/0004_email_identity.sql` (step 1).
+2. Set `SUPABASE_PUBLISHABLE_KEY` (Project Settings → API → publishable /
+   anon key) in Vercel (Production + Preview) and/or `.env.local`.
+3. In the Supabase dashboard, **Authentication → Sign In / Providers →
+   Email**: keep **Confirm email ON** (accounts must click the link before
+   they can sign in).
+4. **Authentication → URL Configuration**: set **Site URL** to
+   `NEXT_PUBLIC_SITE_URL`, and add redirect URLs
+   `{NEXT_PUBLIC_SITE_URL}/?auth=email-confirmed` (and
+   `http://localhost:3000/?auth=email-confirmed` for local dev). The app
+   passes this as `redirect_to` on sign-up/resend; Supabase only honors
+   allow-listed URLs.
+5. Redeploy. The login modal gains an email form and the header a
+   "Sign in with email" button.
+
+Caveats before public launch:
+
+- Supabase's **built-in email sender is heavily rate-limited** (only a few
+  confirmation emails per hour, project-wide) and sends from a Supabase
+  address with generic templates. Fine for testing/admin accounts; for real
+  users configure **custom SMTP** (Authentication → Emails → SMTP Settings,
+  e.g. Resend/Postmark/SES) so confirmations actually arrive and carry your
+  domain.
+- Passwords must be at least 10 characters (enforced in our API and by
+  Supabase's own policy settings, which you can tighten in the dashboard).
+- Sign-up answers generically ("check your email") whether or not the email
+  was already registered, to prevent account enumeration.
+- There is no password-reset UI yet; users who forget a password need a
+  dashboard-side reset (Authentication → Users) until one is built.
+
+### 7. Reddit login (optional, gated)
 
 Reddit sign-in code is in place but **hidden unless both
 `REDDIT_CLIENT_ID` and `REDDIT_CLIENT_SECRET` are set**. Reddit closed new
@@ -132,7 +182,7 @@ callback); the callback exchanges the code server-side with HTTP Basic
 client credentials and reads `/api/v1/me` — the profile `id` is the
 identity id, the username is the display name. No Reddit token is stored.
 
-### 7. PoE OAuth (future)
+### 8. PoE OAuth (future)
 
 GGG's developer docs currently say new OAuth applications can't be processed,
 so there is no client ID yet. `lib/poe.ts` documents the full integration

@@ -15,6 +15,24 @@ export function isDemoMode(): boolean {
   return !supabaseUrl() || !supabaseSecretKey();
 }
 
+/**
+ * Supabase publishable (anon) key. Used server-side only, as the apikey for
+ * Supabase Auth REST calls (email+password signup/login). It is not a secret
+ * like the service-role key, but we never ship it to the browser either.
+ */
+export function supabasePublishableKey(): string | null {
+  return (
+    process.env.SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    process.env.SUPABASE_ANON_KEY?.trim() ||
+    null
+  );
+}
+
+/** Email+password accounts need the real Supabase project + publishable key. */
+export function emailAuthConfigured(): boolean {
+  return !isDemoMode() && Boolean(supabaseUrl() && supabasePublishableKey());
+}
+
 export function siteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3000").replace(/\/$/, "");
 }

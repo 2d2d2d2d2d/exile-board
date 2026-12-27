@@ -428,7 +428,7 @@ export async function moderatePost(
  * production and broke every Google sign-in at the upsert step.
  */
 export async function upsertIdentityUser(input: {
-  provider: "google" | "poe" | "reddit";
+  provider: "google" | "poe" | "reddit" | "email";
   providerUserId: string;
   displayName: string;
   /** Verified email from the provider, when available (admin matching). */

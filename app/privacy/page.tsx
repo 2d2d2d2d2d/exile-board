@@ -7,7 +7,10 @@ export default function PrivacyPage() {
         Exile Board stores the minimum needed to run a one-account-one-vote board: your Google
         or Reddit account id (and display name) when you sign in, your posts, your votes, and
         moderation records. We never see or store your Google, Reddit, or Path of Exile
-        password — sign-in happens on the provider&apos;s own pages.
+        password — sign-in happens on the provider&apos;s own pages. If you create an
+        email + password account, the email address and password are handled by our auth
+        provider (Supabase), which also sends the confirmation email; we store only the
+        resulting account id and your display name.
       </p>
       <p>
         When Path of Exile account linking becomes available, we will store your PoE account name
