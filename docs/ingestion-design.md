@@ -20,8 +20,10 @@ merge into one card; the card accumulates source links as evidence.
 - Signal quality differs: forum bug board is mostly individual reports
   (noise, duplicates, "my PC crashes"); Reddit top posts are community-filtered
   (upvotes = pre-ranking). Forum *replies/views* and Reddit *score/comments*
-  are engagement signals, stored as source metadata — never converted into
-  board votes (votes must be one-account-one-vote on our site).
+  are engagement signals, stored as source metadata. Comments/upvotes feed
+  derived community points (lib/community.ts, views excluded) that are added
+  to the displayed total only — never written into board vote counts (board
+  votes stay one-account-one-vote on our site).
 
 ## Pipeline (daily cron)
 
@@ -103,8 +105,10 @@ sources and confirm same-issue threads cluster.
    **Built.**
 3. Reddit route: curated import via POST /api/admin/import; bulk seed via
    POST /api/admin/seed (dedupe-checked). **Built.**
-4. Engagement display: "Reported in N community threads" + source links;
-   never seed vote counts. **Built.**
+4. Engagement display: one combined total (board votes + derived community
+   points, breakdown on hover/post page) + "Reported in N community
+   threads" source links; no individual thread numbers, never seed board
+   vote counts. **Built.**
 5. Forum boards verified live 2026-12-27: PoE2 EA Feedback 2213, EA Bug
    Reports 2214, PoE1 Feedback slug "feedback", Bug Reports "bug-reports".
    Daily Vercel cron 14:00 UTC, 2 pages/board, CRON_SECRET auth. **Built.**

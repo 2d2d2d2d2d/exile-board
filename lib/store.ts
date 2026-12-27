@@ -60,6 +60,9 @@ function adjustCounts(post: Post, kind: VoteKind, delta: 1 | -1) {
   if (kind === "cant_reproduce") post.cantReproduceCount = Math.max(0, post.cantReproduceCount + delta);
   if (kind === "support") post.supportCount = Math.max(0, post.supportCount + delta);
   if (kind === "oppose") post.opposeCount = Math.max(0, post.opposeCount + delta);
+  // Display totals are board + derived community points, always recomputed.
+  post.displayAffectedCount = post.affectedCount + post.communityPoints;
+  post.displaySupportCount = post.supportCount + post.communityPoints;
 }
 
 /* -------------------------------------------------------------- supabase */
@@ -133,7 +136,7 @@ async function fetchPosts(
 }
 
 function sourceEngagementRank(engagement: Record<string, unknown>): number {
-  for (const key of ["replies", "score", "comments", "views"]) {
+  for (const key of ["replies", "comments", "score"]) {
     const value = engagement[key];
     if (typeof value === "number" && Number.isFinite(value)) return value;
   }
@@ -157,6 +160,9 @@ function rowSources(row: PostRow): PostSource[] {
 function rowToPost(row: PostRow, myVote: VoteKind | null): Post {
   const sources = rowSources(row);
   const isSeeded = Boolean(row.is_seeded);
+  // Derived on read from the latest engagement snapshot — never stored.
+  const community = aggregateCommunity(sources);
+  const communityPoints = community?.points ?? 0;
   return {
     id: row.id,
     game: row.game,
@@ -177,13 +183,15 @@ function rowToPost(row: PostRow, myVote: VoteKind | null): Post {
     cantReproduceCount: row.cant_reproduce_count,
     supportCount: row.support_count,
     opposeCount: row.oppose_count,
+    communityPoints,
+    displayAffectedCount: row.affected_count + communityPoints,
+    displaySupportCount: row.support_count + communityPoints,
     duplicateOf: row.duplicate_of,
     removed: row.removed,
     myVote,
     isSeeded,
     sources,
-    // Aggregate from the already-embedded post_sources rows — no extra query.
-    community: aggregateCommunity(sources),
+    community,
   };
 }
 
@@ -277,6 +285,9 @@ export async function createPost(input: CreatePostInput, user: SessionUser): Pro
       cantReproduceCount: 0,
       supportCount: 0,
       opposeCount: 0,
+      communityPoints: 0,
+      displayAffectedCount: 0,
+      displaySupportCount: 0,
       duplicateOf: null,
       removed: false,
       myVote: null,

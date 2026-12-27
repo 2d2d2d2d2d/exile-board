@@ -27,7 +27,9 @@ For each queued item (highest engagement first, max ~30 decisions/run):
   hardware issues with no evidence of wider impact, duplicates of rejected
   themes, non-English titles that can't be confidently understood.
 - Cap approvals per run (~10) to keep board quality; leave the rest queued.
-- Engagement is evidence of relevance, never converted to votes.
+- Engagement is evidence of relevance. It feeds derived community points
+  (comments/upvotes only, views never count; lib/community.ts) — never
+  written into board vote counts.
 
 ## Reporting
 

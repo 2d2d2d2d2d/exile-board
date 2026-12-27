@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useAuth } from "./AuthContext";
 import type { Post, VoteKind } from "@/lib/types";
+import { communityBreakdownText } from "@/lib/community";
 
 export function VoteButtons({
   post,
@@ -56,8 +57,9 @@ export function VoteButtons({
           onClick={() => void vote("affected")}
           disabled={busy}
           aria-pressed={current.myVote === "affected"}
+          title={communityBreakdownText(current) ?? undefined}
         >
-          ▲ I have this too · {current.affectedCount.toLocaleString()}
+          ▲ I have this too · {current.displayAffectedCount.toLocaleString()}
         </button>
         <button
           className={`btn vote-btn vote-btn-muted ${current.myVote === "cant_reproduce" ? "vote-active-muted" : ""}`}

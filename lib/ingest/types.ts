@@ -15,8 +15,9 @@ export function isIngestSource(v: unknown): v is IngestSource {
   return v === "reddit" || v === "forum" || v === "manual";
 }
 
-/** Free-form engagement metadata (replies/views/score/...). Display only —
- *  never converted into board votes. */
+/** Free-form engagement metadata (replies/views/score/...). Latest snapshot
+ *  per source; comments/upvotes feed derived community points, views only
+ *  the queue gate. Never written into board vote counts. */
 export type Engagement = Record<string, unknown>;
 
 export interface IngestItem {

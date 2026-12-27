@@ -12,7 +12,8 @@ function hoursAgo(h: number): string {
 
 type SeedInput = Omit<
   Post,
-  "myVote" | "removed" | "duplicateOf" | "isSample" | "authorId" | "createdAt"
+  | "myVote" | "removed" | "duplicateOf" | "isSample" | "authorId" | "createdAt"
+  | "communityPoints" | "displayAffectedCount" | "displaySupportCount"
 > & { ageHours: number; authorId?: string };
 
 const SEED: SeedInput[] = [
@@ -162,6 +163,9 @@ export function seedPosts(): Post[] {
       isSeeded: false,
       sources: [],
       community: null,
+      communityPoints: 0,
+      displayAffectedCount: s.affectedCount,
+      displaySupportCount: s.supportCount,
     };
   });
 }

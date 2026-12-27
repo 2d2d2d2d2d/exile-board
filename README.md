@@ -197,7 +197,7 @@ currently returns 501 with an explanation.
 Real community issues are imported into a staging table, deduplicated
 against existing cards, and reviewed by an admin before anything new is
 published — the pipeline **never auto-publishes** and source engagement
-(Reddit score, forum replies/views) **never becomes votes**. Full design:
+(Reddit score, forum replies) feeds derived community points (below); views never count. Full design:
 `docs/ingestion-design.md`. Requires migration
 `supabase/migrations/0005_ingestion.sql`.
 
@@ -254,34 +254,48 @@ published — the pipeline **never auto-publishes** and source engagement
 - Seeded cards show a "Community-sourced" badge and their source threads
   ("Reported in N community threads") on the post page. They are always
   authored by the system curator user ("Exile Board Curator"), whether the
-  import ran via curator token or a signed-in admin session, and cards show
-  aggregate source-thread engagement (e.g. "👁 79.5k views · 💬 755 replies
-  in source threads") as context — never as votes. Author display names
+  import ran via curator token or a signed-in admin session. Cards do NOT
+  show individual thread numbers (no views/replies lines): the support /
+  "I have this too" button shows one combined total (board votes +
+  community points, breakdown on hover / post page). Author display names
   never expose an email handle: email-like stored names are masked at read
   time, and new Google/email users get their profile name or a
   non-identifying derivation (first token / "Exile" + short hash).
 
 ## How ranking works
 
-Ranking = real votes (dominant) + community signal (small, capped), so a
-freshly seeded board ranks meaningfully before votes exist while one real
-vote always outweighs source-thread engagement.
+Cards rank by the combined total shown on the support / "I have this too"
+button: **board votes + community points**. Two strictly separate
+quantities, never merged in storage:
 
-- **Vote signal** (scaled so one vote ≈ 1 in every category):
-  - Bugs: affected count ("I have this too") minus 0.25 × can't-reproduce.
-    No downvotes on bugs. One affected vote = 1.
-  - Suggestions/feedback: Wilson-score lower bound of support vs oppose
-    × log10(10 + votes) × 5. One support / zero oppose ≈ 1.08.
-- **Community signal:** aggregate engagement across a card's source
-  threads (forum views/replies, Reddit score/comments), log-scaled and
-  capped below one vote:
-  `min(0.9, 0.08 × (log10(1+views) + 2·log10(1+replies+comments) + log10(1+max(score,0))))`.
-  E.g. 79.5k views + 755 replies ≈ 0.85; 50k views alone ≈ 0.38. Shown on
-  cards as context; never converted into vote counts.
-- **Trending:** (vote signal + community signal) with ~36h half-life
-  decay, plus a small recency floor so new posts are visible.
-- **Top this week / Top all time:** vote signal + community signal
-  (this week = created in the last 7 days). **New:** newest first.
+- **Board votes** — the `votes` table / cached counters, only real site
+  users. Ingestion never touches them. The API exposes them as
+  `supportCount` / `affectedCount` (oppose / can't-reproduce are
+  board-only; there is no community equivalent).
+- **Community points** — DERIVED, never stored as a counter. Computed on
+  read (`lib/community.ts`) from the latest engagement snapshot in
+  `post_sources.engagement`, which ingestion refreshes by replacement on
+  each sync (unique source+external_id / canonical URL). Resyncing a
+  thread that gained comments recomputes points from its new totals, so
+  it cannot accumulate or double-count; if engagement drops, points drop.
+  Views do NOT count — only discussion and Reddit upvotes, aggregated
+  across the card's sources first:
+  `C = sum(replies+comments)`, `S = sum(max(score,0))`,
+  `points = min(300, round(3·sqrt(C) + 2·sqrt(S)))`.
+  E.g. 755 replies → 82; 72 → 25; 16 → 12; Reddit 1.4k score + 200
+  comments → ~117. API: `communityPoints` plus `displaySupportCount` /
+  `displayAffectedCount` (= board + points); tooltip breaks the total down.
+
+- **Combined signal:** bugs `(affected + points) − 0.25 × can't-reproduce`;
+  suggestions `(support + points) − oppose`.
+- **Trending:** combined signal with ~36h half-life decay, plus a small
+  recency floor so new posts are visible.
+- **Top this week / Top all time:** combined signal (this week = created
+  in the last 7 days). **New:** newest first. Deterministic tie-breaks
+  (combined → board votes → points → newest).
+
+Note: the ingestion engagement *gate* (queue filtering) may still use
+views internally — that is queue hygiene, not display or scoring.
 
 Duplicate suggestions combine synonym-normalised token overlap with
 character-trigram similarity (`lib/similarity.ts`; SQL equivalent in the

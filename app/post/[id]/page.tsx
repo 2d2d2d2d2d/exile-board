@@ -5,7 +5,7 @@ import { VoteButtons } from "@/components/VoteButtons";
 import { CATEGORY_LABELS, STATUS_LABELS } from "@/lib/constants";
 import { getSessionUser } from "@/lib/session";
 import { getPost } from "@/lib/store";
-import { COMMUNITY_SIGNAL_TOOLTIP, communitySignalText } from "@/lib/community";
+import { communityBreakdownText } from "@/lib/community";
 import type { PostSource } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -15,17 +15,6 @@ const SOURCE_LABELS: Record<PostSource["source"], string> = {
   forum: "Official forum",
   manual: "Community",
 };
-
-function engagementBits(source: PostSource): string[] {
-  const bits: string[] = [];
-  for (const key of ["replies", "views", "score", "comments"] as const) {
-    const value = source.engagement[key];
-    if (typeof value === "number" && Number.isFinite(value)) {
-      bits.push(`${value.toLocaleString()} ${key}`);
-    }
-  }
-  return bits;
-}
 
 export default async function PostPage(ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -69,12 +58,12 @@ export default async function PostPage(ctx: { params: Promise<{ id: string }> })
       <VoteButtons post={post} />
       {post.category === "bugs" ? (
         <p className="muted">
-          {post.affectedCount.toLocaleString()} players have this issue ·{" "}
+          {post.displayAffectedCount.toLocaleString()} players have this issue ·{" "}
           {post.cantReproduceCount.toLocaleString()} can&apos;t reproduce it.
         </p>
       ) : (
         <p className="muted">
-          {post.supportCount.toLocaleString()} support · {post.opposeCount.toLocaleString()} oppose.
+          {post.displaySupportCount.toLocaleString()} support · {post.opposeCount.toLocaleString()} oppose.
         </p>
       )}
       {(post.sources?.length ?? 0) > 0 && (
@@ -83,35 +72,29 @@ export default async function PostPage(ctx: { params: Promise<{ id: string }> })
             Reported in {post.sources!.length} community thread
             {post.sources!.length === 1 ? "" : "s"}
           </h2>
-          {communitySignalText(post.community) && (
+          {communityBreakdownText(post) && (
             <p className="muted">
-              <span className="community-signal" title={COMMUNITY_SIGNAL_TOOLTIP}>
-                {communitySignalText(post.community)}
-              </span>{" "}
-              — total engagement across those threads, for context. It is not board votes.
+              Total: {communityBreakdownText(post)}. Community points are
+              derived from the latest comments/upvotes on those threads (views
+              don&apos;t count) and update on each sync — board votes are tracked
+              separately.
             </p>
           )}
           <ul className="source-list">
             {post.sources!.map((source) => {
-              const bits = engagementBits(source);
               return (
                 <li key={`${source.source}:${source.url}`} className="source-item">
                   <span className="badge badge-sources">{SOURCE_LABELS[source.source]}</span>{" "}
                   <a href={source.url} target="_blank" rel="noreferrer">
                     {source.title || source.url}
                   </a>
-                  {(source.author || bits.length > 0) && (
-                    <span className="muted">
-                      {source.author ? ` · ${source.author}` : ""}
-                      {bits.length > 0 ? ` · ${bits.join(" · ")}` : ""}
-                    </span>
-                  )}
+                  {source.author && <span className="muted"> · {source.author}</span>}
                 </li>
               );
             })}
           </ul>
           <p className="muted">
-            Engagement on source threads is shown for context and does not count as votes here.
+            Individual thread numbers aren&apos;t shown — only the combined community points above.
           </p>
         </section>
       )}

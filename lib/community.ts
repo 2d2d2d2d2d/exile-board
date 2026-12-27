@@ -1,80 +1,84 @@
-import type { CommunitySignal, PostSource } from "./types";
+import type { CommunitySignal, Post, PostSource } from "./types";
 
 /**
- * Community signal: aggregate engagement across a card's source threads
- * (forum views/replies, Reddit score/comments). Shown on cards as a
- * preview of how much attention an issue already has, and fed into
- * ranking as a small, capped term (lib/ranking.ts). It is NOT votes:
- * vote counts stay pure and one real vote outweighs any amount of it.
+ * Community points: ONE number summarising how much discussion a card's
+ * source threads already have, integrated into the displayed
+ * support / "I have this too" total (display = board votes + points).
+ *
+ * Two strictly separate quantities, never merged in storage:
+ *  1. Board votes — the votes table / cached counters. Only real site
+ *     users. Ingestion never touches them.
+ *  2. Community points — DERIVED, never stored as a counter. Computed on
+ *     read as a pure function of the latest engagement snapshot in
+ *     post_sources.engagement. Ingestion refreshes that snapshot by
+ *     REPLACEMENT on each sync (keyed by unique source+external_id /
+ *     canonical URL), so resyncing a thread that gained comments simply
+ *     recomputes points from its new totals: it cannot accumulate or
+ *     double-count, and if engagement drops, the points drop.
+ *
+ * Views do NOT count. Only discussion (forum replies + Reddit comments)
+ * and Reddit upvotes (score) count, aggregated across the card's sources
+ * first, then sqrt-diminished and capped:
+ *   C = sum(replies + comments), S = sum(max(score, 0))
+ *   points = min(300, round(3*sqrt(C) + 2*sqrt(S)))
+ * e.g. 755 replies -> 82; 72 -> 25; 16 -> 12;
+ *      Reddit 1.4k score + 200 comments -> ~117.
+ *
+ * (The ingestion engagement GATE in lib/ingest/filter.ts may still use
+ * views internally to filter the review queue — that is queue hygiene,
+ * not display or scoring.)
  */
+
+export const COMMUNITY_POINTS_CAP = 300;
 
 function engagementNumber(source: PostSource, key: string): number {
   const value = source.engagement?.[key];
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
-/** Sum engagement across source threads. Null when there are no sources. */
-export function aggregateCommunity(sources: PostSource[] | undefined): CommunitySignal | null {
-  if (!sources || sources.length === 0) return null;
-  const signal: CommunitySignal = {
-    threadCount: sources.length,
-    views: 0,
-    replies: 0,
-    comments: 0,
-    score: 0,
-  };
-  for (const source of sources) {
-    signal.views += Math.max(0, engagementNumber(source, "views"));
-    signal.replies += Math.max(0, engagementNumber(source, "replies"));
-    signal.comments += Math.max(0, engagementNumber(source, "comments"));
-    signal.score += engagementNumber(source, "score");
-  }
-  return signal;
-}
-
-export function hasCommunitySignal(signal: CommunitySignal | null | undefined): boolean {
-  return Boolean(
-    signal && (signal.views > 0 || signal.replies > 0 || signal.comments > 0 || signal.score > 0),
-  );
-}
-
-/** 999 -> "999", 79538 -> "79.5k", 1_200_000 -> "1.2M". */
-export function formatCount(value: number): string {
-  const abs = Math.abs(value);
-  if (abs < 1000) return String(Math.round(value));
-  const units: [number, string][] = [
-    [1e9, "B"],
-    [1e6, "M"],
-    [1e3, "k"],
-  ];
-  for (const [divisor, suffix] of units) {
-    if (abs >= divisor) {
-      const scaled = value / divisor;
-      const text = scaled >= 100 ? String(Math.round(scaled)) : scaled.toFixed(1).replace(/\.0$/, "");
-      return `${text}${suffix}`;
-    }
-  }
-  return String(Math.round(value));
+/** Pure formula. Same snapshot in -> same points out (idempotent). */
+export function computeCommunityPoints(discussion: number, redditScore: number): number {
+  const c = Math.max(0, discussion);
+  const s = Math.max(0, redditScore);
+  return Math.min(COMMUNITY_POINTS_CAP, Math.round(3 * Math.sqrt(c) + 2 * Math.sqrt(s)));
 }
 
 /**
- * Compact label, e.g. "👁 79.5k views · 💬 755 replies in source threads".
- * Null when there is no engagement to show. Forum replies and Reddit
- * comments are both discussion volume, shown together as replies when a
- * card has forum sources, else as comments.
+ * Aggregate a card's sources into community points. Null when no sources.
+ * Views are ignored entirely; negative Reddit scores contribute 0.
  */
-export function communitySignalText(signal: CommunitySignal | null | undefined): string | null {
-  if (!hasCommunitySignal(signal)) return null;
-  const s = signal!;
-  const parts: string[] = [];
-  if (s.views > 0) parts.push(`👁 ${formatCount(s.views)} views`);
-  const discussion = s.replies + s.comments;
-  if (discussion > 0) {
-    parts.push(`💬 ${formatCount(discussion)} ${s.replies > 0 ? "replies" : "comments"}`);
+export function aggregateCommunity(sources: PostSource[] | undefined): CommunitySignal | null {
+  if (!sources || sources.length === 0) return null;
+  let discussion = 0;
+  let redditScore = 0;
+  for (const source of sources) {
+    discussion +=
+      Math.max(0, engagementNumber(source, "replies")) +
+      Math.max(0, engagementNumber(source, "comments"));
+    // "score" is the stored key; accept "upvotes" as an alias, never both.
+    redditScore += Math.max(
+      0,
+      engagementNumber(source, "score"),
+      engagementNumber(source, "upvotes"),
+    );
   }
-  if (s.score > 0) parts.push(`▲ ${formatCount(s.score)} score`);
-  return `${parts.join(" · ")} in source threads`;
+  return { threadCount: sources.length, points: computeCommunityPoints(discussion, redditScore) };
 }
 
-export const COMMUNITY_SIGNAL_TOOLTIP =
-  "Engagement on the community threads this card was sourced from — shown for context, not board votes.";
+/**
+ * Breakdown for tooltips / post detail, e.g.
+ * "0 from board votes + 82 community points (from 1 source thread's
+ * comments/upvotes)". Null when there are no community points to explain.
+ */
+export function communityBreakdownText(
+  post: Pick<Post, "category" | "supportCount" | "affectedCount" | "communityPoints" | "community">,
+): string | null {
+  if (!post.communityPoints || post.communityPoints <= 0) return null;
+  const board = post.category === "bugs" ? post.affectedCount : post.supportCount;
+  const threads = post.community?.threadCount ?? 0;
+  const threadText =
+    threads > 0
+      ? ` (from ${threads} source thread${threads === 1 ? "'s" : "s'"} comments/upvotes)`
+      : "";
+  return `${board.toLocaleString()} from board votes + ${post.communityPoints.toLocaleString()} community points${threadText}`;
+}

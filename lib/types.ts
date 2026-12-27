@@ -20,8 +20,8 @@ export type SortMode = "trending" | "top-week" | "top-all" | "new";
 
 /**
  * A community thread (Reddit / official forum) this card was sourced from
- * or later linked to. Engagement is display context only — it never counts
- * as votes on this board.
+ * or later linked to. Its engagement snapshot feeds the derived community
+ * points (lib/community.ts) — it is never written into board vote counts.
  */
 export interface PostSource {
   source: "reddit" | "forum" | "manual";
@@ -32,19 +32,14 @@ export interface PostSource {
 }
 
 /**
- * Aggregate engagement across a card's source threads. Display context and
- * a small capped ranking term only — never counted as votes.
+ * Derived community points for a card (lib/community.ts): a pure function
+ * of the latest source-thread engagement snapshot (comments/replies +
+ * Reddit score; views never count). Never stored as a counter and never
+ * merged into board votes in storage — only added at display/ranking time.
  */
 export interface CommunitySignal {
   threadCount: number;
-  /** Forum thread views, summed across sources. */
-  views: number;
-  /** Forum replies, summed across sources. */
-  replies: number;
-  /** Reddit comments, summed across sources. */
-  comments: number;
-  /** Reddit score, summed across sources. */
-  score: number;
+  points: number;
 }
 
 export interface Post {
@@ -59,10 +54,17 @@ export interface Post {
   authorId: string;
   patchLabel: string | null;
   createdAt: string; // ISO
+  /** Board votes only (real site users). Ingestion never touches these. */
   affectedCount: number;
   cantReproduceCount: number;
   supportCount: number;
   opposeCount: number;
+  /** Derived community points (0 when no sources). See lib/community.ts. */
+  communityPoints: number;
+  /** Display totals: board count + communityPoints. Oppose/cant-reproduce
+   *  have no community equivalent and stay board-only. */
+  displayAffectedCount: number;
+  displaySupportCount: number;
   duplicateOf: string | null;
   removed: boolean;
   /** Current user's vote, when signed in. */
@@ -73,7 +75,7 @@ export interface Post {
   isSeeded?: boolean;
   /** Linked community threads, most-engaged first. Absent/empty for user posts. */
   sources?: PostSource[];
-  /** Aggregate source-thread engagement. Null/absent when no sources. */
+  /** Derived community points + source-thread count. Null when no sources. */
   community?: CommunitySignal | null;
 }
 
