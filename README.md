@@ -213,11 +213,23 @@ published — the pipeline **never auto-publishes** and source engagement
   another source on the existing card; 0.55-0.85 is ambiguous — if
   `AI_JUDGE_API_KEY` is set, an OpenAI-compatible model judges same-issue
   (auto-link only at >=0.8 confidence), otherwise it waits in the queue;
-  below 0.55 queues as a new-card candidate. Same-batch duplicates cluster
-  onto one outcome.
-- **Review queue:** `/admin/queue` (admin only) — approve as new seeded
-  card (editable title/description/category/tags), link to the candidate
-  card, or reject.
+  below 0.55 is a new-card candidate, subject to the engagement gate.
+  Same-batch duplicates cluster onto one outcome.
+- **Engagement gate:** new-card candidates only queue when they clear a
+  signal threshold — forum: replies >= 5 OR views >= 1000; Reddit:
+  score >= 100 OR comments >= 30 — and at most 30 new candidates queue per
+  run, highest engagement first. Below-gate / cap-overflow items are
+  rejected as `low_signal`, which is not terminal: later runs re-evaluate
+  them, so a thread that gains engagement can still queue. Auto-link and
+  ambiguous matches bypass the gate and cap; curated manual import
+  bypasses both too. Tune via `INGEST_MIN_REPLIES`, `INGEST_MIN_VIEWS`,
+  `INGEST_MIN_SCORE`, `INGEST_MIN_COMMENTS`, `INGEST_MAX_QUEUED_PER_RUN`.
+- **Review queue:** `/admin/queue` (admin only, sorted by engagement
+  desc) — approve as new seeded card (editable
+  title/description/category/tags), link to the candidate card, or reject.
+  Backlog clearing: `POST /api/admin/queue/bulk-reject` with
+  `{belowReplies, belowViews}` (low-signal, non-terminal) or `{all:true}`
+  (terminal), also exposed as a button on the queue page.
 - **Reddit / curated import:** Reddit's API and RSS are closed to new
   apps, so curated items enter via `POST /api/admin/import`
   (`{items:[{source,externalId,url,title,bodyExcerpt,author,game,category,engagement}]}`,

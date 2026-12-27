@@ -11,7 +11,9 @@ const MAX_ITEMS = 200;
 /**
  * POST /api/admin/import — feed curated items (e.g. hand-picked Reddit
  * threads, since Reddit has no sanctioned automated read path) through the
- * same filter/dedupe/queue pipeline as the forum cron.
+ * same filter/dedupe/queue pipeline as the forum cron. Curated import
+ * bypasses the engagement gate and per-run queue cap — a human already
+ * picked these items.
  * Body: { items: [{ source, externalId, url, title, game, category?,
  *                   bodyExcerpt?, author?, engagement? }] }  (max 200)
  * Invalid items are reported per-index; valid ones still run.
@@ -49,7 +51,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const summary = await runIngestion(items, "import");
+    const summary = await runIngestion(items, "import", { bypassEngagementGate: true });
     return NextResponse.json({ ok: true, summary, ...summary, validationErrors });
   } catch (err) {
     return ingestErrorResponse(err, "Import failed");

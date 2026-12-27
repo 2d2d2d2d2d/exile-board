@@ -118,9 +118,11 @@ export async function scoreAgainstPosts(
   return scored;
 }
 
-/** Rough engagement magnitude for picking a cluster representative.
- *  Handles forum (replies/views) and Reddit (score/upvotes/comments) keys. */
-export function engagementScore(item: IngestItem): number {
+/** Rough engagement magnitude for picking a cluster representative,
+ *  ordering clusters for the per-run queue cap, and sorting the review
+ *  queue (signal first). Handles forum (replies/views) and Reddit
+ *  (score/upvotes/comments) keys. */
+export function engagementScore(item: Pick<IngestItem, "engagement">): number {
   const e = item.engagement ?? {};
   const num = (key: string): number => {
     const v = e[key];

@@ -16,6 +16,7 @@ interface QueueItem {
   game: string;
   category: string | null;
   engagement: Record<string, unknown> | null;
+  engagementScore: number;
   matchScore: number | null;
   judgeVerdict: { sameIssue: boolean; confidence: number; reason: string } | null;
   candidate: { id: string; title: string; category: string; status: string } | null;
@@ -81,6 +82,7 @@ export function AdminQueue() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
@@ -132,6 +134,31 @@ export function AdminQueue() {
     }
   }
 
+  /** Clear low-signal backlog: forum items under the engagement gate
+   *  (defaults replies < 5 and views < 1000). Server marks them low_signal,
+   *  so they re-queue later if engagement grows. */
+  async function bulkRejectLowSignal() {
+    setBulkBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/queue/bulk-reject", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ belowReplies: 5, belowViews: 1000 }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? `Bulk reject failed (${res.status})`);
+      setNotice(
+        `Bulk-rejected ${json.rejected} low-signal item${json.rejected === 1 ? "" : "s"}; ${json.remaining} still queued.`,
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bulk reject failed");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   function approveNew(item: QueueItem) {
     const draft = drafts[item.id] ?? draftFor(item);
     const title = draft.title.trim();
@@ -164,11 +191,22 @@ export function AdminQueue() {
         <p className="muted">
           {items === null
             ? "Loading queued community threads…"
-            : `${items.length} item${items.length === 1 ? "" : "s"} awaiting review.`}
+            : `${items.length} item${items.length === 1 ? "" : "s"} awaiting review, highest engagement first.`}
         </p>
-        <button type="button" className="btn" onClick={() => void load()} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh"}
-        </button>
+        <div className="queue-toolbar-actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void bulkRejectLowSignal()}
+            disabled={loading || bulkBusy || !items || items.length === 0}
+            title="Reject queued forum items with fewer than 5 replies and fewer than 1,000 views (they re-queue if engagement grows)"
+          >
+            {bulkBusy ? "Clearing…" : "Clear low-signal (<5 replies, <1k views)"}
+          </button>
+          <button type="button" className="btn" onClick={() => void load()} disabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
       </div>
 
       {notice && <p className="notice">{notice}</p>}
@@ -213,7 +251,7 @@ export function AdminQueue() {
                   </span>
                 )}
                 {bits.map((bit) => (
-                  <span key={bit} className="tag">
+                  <span key={bit} className="badge badge-engagement">
                     {bit}
                   </span>
                 ))}

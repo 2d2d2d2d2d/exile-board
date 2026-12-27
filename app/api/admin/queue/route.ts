@@ -5,8 +5,9 @@ import { listQueue } from "@/lib/ingest/pipeline";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/admin/queue — queued source_items awaiting review (newest first,
- * max 100), each with its candidate card summary when one was matched.
+ * GET /api/admin/queue — queued source_items awaiting review, sorted by
+ * engagement desc (signal first, max 100), each with its candidate card
+ * summary when one was matched.
  */
 export async function GET() {
   const guard = await adminGuard();

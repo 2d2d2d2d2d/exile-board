@@ -419,6 +419,12 @@ textarea.text-input { resize: vertical; }
 .queue-form { display: grid; gap: 14px; margin-top: 14px; }
 .queue-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .queue-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.queue-toolbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.badge-engagement {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+  font-weight: 700;
+}
 
 @media (max-width: 560px) {
   .hero h1 { font-size: 25px; }

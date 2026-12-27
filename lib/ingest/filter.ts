@@ -1,5 +1,6 @@
+import type { IngestGateThresholds } from "../env";
 import type { Category } from "../types";
-import type { IngestItem } from "./types";
+import type { Engagement, IngestItem, IngestSource } from "./types";
 
 /**
  * Keyword filter + category classifier for ingested items.
@@ -109,4 +110,56 @@ export function classify(
     return { keep: true, category: "bugs", reason: "bug keyword" };
   }
   return { keep: true, category: "other-feedback", reason: "default category" };
+}
+
+/* ---------------------------------------------------------- engagement gate */
+
+/**
+ * Reason stored in judge_verdict.filterReason for items rejected only for
+ * low engagement (or per-run queue-cap overflow). Unlike other rejections
+ * this is NOT terminal: the pipeline re-evaluates such items on later runs,
+ * so a thread that gains replies/views can still queue once it crosses
+ * the gate.
+ */
+export const LOW_SIGNAL_REASON = "low_signal";
+
+function engagementNumber(engagement: Engagement | undefined, key: string): number {
+  const value = engagement?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+}
+
+export interface GateResult {
+  pass: boolean;
+  /** Which threshold cleared, or "low_signal" when below the gate. */
+  reason: string;
+}
+
+/**
+ * Engagement gate for new-card candidates. Forum items need
+ * replies >= minReplies OR views >= minViews; Reddit items need
+ * score >= minScore OR comments >= minComments. Manual items always pass
+ * (a human already curated them). The pipeline applies this only to the
+ * new-candidate branch — auto-link (>=0.85) and ambiguous (0.55-0.85)
+ * matches to existing cards queue/link regardless of engagement.
+ */
+export function passesEngagementGate(
+  item: { source: IngestSource; engagement?: Engagement },
+  thresholds: IngestGateThresholds,
+): GateResult {
+  if (item.source === "manual") return { pass: true, reason: "manual import" };
+  if (item.source === "reddit") {
+    const score = Math.max(
+      engagementNumber(item.engagement, "score"),
+      engagementNumber(item.engagement, "upvotes"),
+    );
+    const comments = engagementNumber(item.engagement, "comments");
+    if (score >= thresholds.minScore) return { pass: true, reason: "reddit score" };
+    if (comments >= thresholds.minComments) return { pass: true, reason: "reddit comments" };
+    return { pass: false, reason: LOW_SIGNAL_REASON };
+  }
+  const replies = engagementNumber(item.engagement, "replies");
+  const views = engagementNumber(item.engagement, "views");
+  if (replies >= thresholds.minReplies) return { pass: true, reason: "forum replies" };
+  if (views >= thresholds.minViews) return { pass: true, reason: "forum views" };
+  return { pass: false, reason: LOW_SIGNAL_REASON };
 }

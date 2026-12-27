@@ -33,7 +33,16 @@ merge into one card; the card accumulates source links as evidence.
    re-runs idempotent.
 2. Filter: drop non-issues (questions, price checks, showcases, memes,
    support/account issues, already-fixed patch notes). Keyword/flair rules
-   first; ambiguous items go to review queue, not the board.
+   first; ambiguous items go to review queue, not the board. Engagement
+   gate for new-card candidates (added after first live run queued 223 of
+   234 fetched threads): forum replies >= 5 OR views >= 1000, Reddit
+   score >= 100 OR comments >= 30, max 30 new candidates queued per run
+   (highest engagement first; clusters processed in engagement order).
+   Below-gate/cap-overflow = rejected `low_signal`, non-terminal —
+   re-evaluated on later runs and queues if engagement crosses the gate.
+   Auto-link/ambiguous matches and curated manual import bypass gate+cap.
+   Env: INGEST_MIN_REPLIES / INGEST_MIN_VIEWS / INGEST_MIN_SCORE /
+   INGEST_MIN_COMMENTS / INGEST_MAX_QUEUED_PER_RUN.
 3. Normalize: canonical title (strip [tags], bug-report IDs, patch versions),
    synonym expansion (existing lib/similarity), game + category classification
    (forum board implies game/category; Reddit needs rules/classifier).
@@ -53,9 +62,12 @@ merge into one card; the card accumulates source links as evidence.
    description rewritten in original wording (never copy-paste body text),
    "Sources" section listing linked threads with engagement. Status starts
    open; patch-note mentions flip to fixed/implemented (separate check).
-6. Review queue (admin UI): approve new card / link to existing / reject,
-   with one-click merge. Start human-in-the-loop; automate thresholds only
-   after measuring precision on real batches.
+6. Review queue (admin UI, sorted by engagement desc): approve new card /
+   link to existing / reject, with one-click merge. Backlog clearing via
+   POST /api/admin/queue/bulk-reject {belowReplies, belowViews} (marks
+   low_signal, non-terminal) or {all:true} (terminal). Start
+   human-in-the-loop; automate thresholds only after measuring precision
+   on real batches.
 
 ## Schema additions
 

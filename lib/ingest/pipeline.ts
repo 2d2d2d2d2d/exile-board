@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isCategory, isGame } from "../constants";
-import { aiJudgeConfigured, isDemoMode } from "../env";
+import { aiJudgeConfigured, ingestGateThresholds, isDemoMode } from "../env";
 import { getSupabase } from "../supabase";
 import type { Category, Game, SessionUser } from "../types";
 import {
@@ -14,7 +14,7 @@ import {
   scoreAgainstPosts,
   tokenJaccard,
 } from "./dedupe";
-import { classify } from "./filter";
+import { LOW_SIGNAL_REASON, classify, passesEngagementGate } from "./filter";
 import { judgeAmbiguous, type JudgeVerdict } from "./judge";
 import {
   IngestError,
@@ -34,7 +34,12 @@ import {
  * (state 'queued') until a human approves them into seeded cards.
  * Re-runs are idempotent via unique(source, external_id) on source_items
  * and post_sources; terminal states (linked/published/rejected) are
- * preserved and only engagement/metadata is refreshed.
+ * preserved and only engagement/metadata is refreshed. The one exception
+ * is low_signal rejections (below the engagement gate / queue-cap
+ * overflow): those are re-evaluated every run so a thread whose
+ * engagement grows can still queue. New-card candidates must clear the
+ * engagement gate (filter.ts) and a per-run queue cap, highest
+ * engagement first; auto-link/ambiguous matches bypass both.
  */
 
 const MAX_JUDGE_CALLS_PER_RUN = 20;
@@ -306,14 +311,26 @@ async function findExactSourcePost(
   return (data?.post_id as string | undefined) ?? null;
 }
 
+/** True when a rejected row was rejected only for low engagement / queue
+ *  cap — those re-enter the pipeline on later runs instead of staying
+ *  terminally rejected. */
+function isLowSignalRejection(row: SourceItemRow): boolean {
+  return (
+    row.state === "rejected" &&
+    row.judge_verdict?.filterReason === LOW_SIGNAL_REASON
+  );
+}
+
 /**
  * Run one ingestion batch. Throws NotConfiguredError in demo mode.
  * `fetchErrors` lets the cron fold forum-fetch failures into the run record.
+ * `bypassEngagementGate` is for curated manual import: a human already
+ * picked those items, so the gate and per-run queue cap don't apply.
  */
 export async function runIngestion(
   items: IngestItem[],
   sourceLabel: string,
-  opts: { fetchErrors?: RunError[] } = {},
+  opts: { fetchErrors?: RunError[]; bypassEngagementGate?: boolean } = {},
 ): Promise<RunSummary> {
   const sb = requireSupabase();
   const summary: RunSummary = {
@@ -336,8 +353,17 @@ export async function runIngestion(
   summary.runId = run.id as string;
 
   let judgeBudget = MAX_JUDGE_CALLS_PER_RUN;
+  const thresholds = ingestGateThresholds();
+  let newQueuedThisRun = 0;
 
-  for (const cluster of clusterBatch(items)) {
+  // Highest-engagement clusters first, so the per-run queue cap keeps the
+  // strongest candidates and overflows the weakest.
+  const clusters = clusterBatch(items).sort(
+    (a, b) =>
+      Math.max(...b.map(engagementScore)) - Math.max(...a.map(engagementScore)),
+  );
+
+  for (const cluster of clusters) {
     try {
       // Stage every item first (preserving terminal states), then decide.
       const entries: ClusterEntry[] = [];
@@ -349,8 +375,14 @@ export async function runIngestion(
       const active: ClusterEntry[] = [];
       for (const entry of entries) {
         const { item, row } = entry;
-        if (row.state === "linked" || row.state === "published" || row.state === "rejected") {
+        if (
+          row.state === "linked" ||
+          row.state === "published" ||
+          (row.state === "rejected" && !isLowSignalRejection(row))
+        ) {
           // Terminal: refresh the source link's engagement, keep the outcome.
+          // Low-signal rejections fall through and are re-evaluated with the
+          // freshly fetched engagement.
           if (row.state !== "rejected" && row.matched_post_id) {
             await upsertPostSource(sb, row.matched_post_id, {
               source: item.source,
@@ -436,8 +468,31 @@ export async function runIngestion(
         continue;
       }
 
-      // New candidate: queue for review, never auto-publish.
-      for (const entry of active) {
+      // New candidate: engagement gate + per-run queue cap, then queue for
+      // review (never auto-publish). Auto-link/ambiguous branches above
+      // bypass both. A cluster passes the gate if any member clears it.
+      const gateBypassed = opts.bypassEngagementGate || rep.item.source === "manual";
+      const gatePass =
+        gateBypassed ||
+        active.some((entry) => passesEngagementGate(entry.item, thresholds).pass);
+      // active is engagement-sorted, so the cap keeps the strongest items.
+      const queueSlots = gateBypassed
+        ? active.length
+        : Math.max(0, thresholds.maxQueuedPerRun - newQueuedThisRun);
+      for (const [index, entry] of active.entries()) {
+        if (!gatePass || index >= queueSlots) {
+          await updateSourceItem(sb, entry.row.id, {
+            state: "rejected",
+            matched_post_id: best && best.score >= QUEUE_CANDIDATE_FLOOR ? best.post.id : null,
+            match_score: best?.score ?? null,
+            judge_verdict: {
+              filterReason: LOW_SIGNAL_REASON,
+              detail: gatePass ? "queue_cap" : "below_engagement_gate",
+            },
+          });
+          summary.rejected++;
+          continue;
+        }
         await updateSourceItem(sb, entry.row.id, {
           state: "queued",
           matched_post_id: best && best.score >= QUEUE_CANDIDATE_FLOOR ? best.post.id : null,
@@ -445,6 +500,7 @@ export async function runIngestion(
           judge_verdict: null,
         });
         summary.queued++;
+        newQueuedThisRun++;
       }
     } catch (err) {
       summary.errors.push({
@@ -574,8 +630,73 @@ export async function rejectQueueItem(itemId: string): Promise<{ item: SourceIte
   if (item.state === "published" || item.state === "linked") {
     throw new IngestError(`Item is already ${item.state}`, 409);
   }
-  const updated = await updateSourceItem(sb, item.id, { state: "rejected" });
+  // Explicit admin rejection is terminal (unlike low_signal): overwrite any
+  // low-signal verdict so later runs don't resurrect the item.
+  const updated = await updateSourceItem(sb, item.id, {
+    state: "rejected",
+    judge_verdict: { filterReason: "admin_reject" },
+  });
   return { item: updated };
+}
+
+export interface BulkRejectInput {
+  /** Reject every queued item (terminal admin rejection). */
+  all?: boolean;
+  /** Reject queued forum items with replies < belowReplies AND
+   *  views < belowViews (either bound optional). These are marked
+   *  low_signal, so they re-queue if engagement later crosses the gate. */
+  belowReplies?: number;
+  belowViews?: number;
+}
+
+/**
+ * Bulk-clear the review queue backlog. Threshold mode only touches forum
+ * items below both bounds (missing engagement counts as 0) and marks them
+ * low_signal (non-terminal); `all` rejects everything queued terminally.
+ * Returns how many items were rejected and how many remain queued.
+ */
+export async function bulkRejectQueue(
+  input: BulkRejectInput,
+): Promise<{ rejected: number; remaining: number }> {
+  const sb = requireSupabase();
+  const { data, error } = await sb
+    .from("source_items")
+    .select("*")
+    .eq("state", "queued")
+    .limit(1000);
+  if (error) throw new Error(`queue lookup failed: ${error.message}`);
+  const rows = (data ?? []) as SourceItemRow[];
+
+  const num = (row: SourceItemRow, key: string): number => {
+    const value = row.engagement?.[key];
+    return typeof value === "number" && Number.isFinite(value) ? value : 0;
+  };
+  const targets = input.all
+    ? rows
+    : rows.filter(
+        (row) =>
+          row.source === "forum" &&
+          (input.belowReplies === undefined || num(row, "replies") < input.belowReplies) &&
+          (input.belowViews === undefined || num(row, "views") < input.belowViews),
+      );
+
+  if (targets.length > 0) {
+    const { error: updateError } = await sb
+      .from("source_items")
+      .update({
+        state: "rejected",
+        judge_verdict: input.all
+          ? { filterReason: "admin_bulk_reject" }
+          : { filterReason: LOW_SIGNAL_REASON, detail: "bulk_below_threshold" },
+        updated_at: new Date().toISOString(),
+      })
+      .in(
+        "id",
+        targets.map((row) => row.id),
+      );
+    if (updateError) throw new Error(`bulk reject failed: ${updateError.message}`);
+  }
+  return { rejected: targets.length, remaining: rows.length - targets.length };
 }
 
 /** Queue item as returned to the admin UI: snake_case row + camelCase aliases. */
@@ -592,6 +713,7 @@ export function serializeSourceItem(
     judgeVerdict: row.judge_verdict,
     fetchedAt: row.fetched_at,
     updatedAt: row.updated_at,
+    engagementScore: engagementScore(row),
     candidate: candidate
       ? {
           id: candidate.id,
@@ -607,14 +729,23 @@ export function serializeSourceItem(
 
 export async function listQueue(limit = 100): Promise<Record<string, unknown>[]> {
   const sb = requireSupabase();
+  // Fetch wide, then sort by engagement in memory (engagement is jsonb, so
+  // no useful DB-side ordering): the admin sees signal first even when a
+  // backlog of low-engagement items is newer.
   const { data, error } = await sb
     .from("source_items")
     .select("*")
     .eq("state", "queued")
     .order("fetched_at", { ascending: false })
-    .limit(Math.max(1, Math.min(limit, 100)));
+    .limit(1000);
   if (error) throw new Error(`queue lookup failed: ${error.message}`);
-  const rows = (data ?? []) as SourceItemRow[];
+  const rows = ((data ?? []) as SourceItemRow[])
+    .sort(
+      (a, b) =>
+        engagementScore(b) - engagementScore(a) ||
+        b.fetched_at.localeCompare(a.fetched_at),
+    )
+    .slice(0, Math.max(1, Math.min(limit, 100)));
 
   const candidateIds = [...new Set(rows.map((r) => r.matched_post_id).filter(Boolean))] as string[];
   const candidates = new Map<string, CandidatePost>();

@@ -108,3 +108,39 @@ export function aiJudgeModel(): string {
 export function aiJudgeConfigured(): boolean {
   return Boolean(aiJudgeApiKey());
 }
+
+/**
+ * Ingestion engagement gate (lib/ingest/filter.ts): a fetched item only
+ * queues as a new-card candidate when it clears these thresholds, so the
+ * review queue stays signal instead of a firehose of 0-reply bug reports.
+ * Auto-link / ambiguous matches to existing cards bypass the gate, as does
+ * curated manual import. All values are env-tunable; invalid or negative
+ * values fall back to the defaults.
+ */
+function ingestThreshold(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+}
+
+export interface IngestGateThresholds {
+  /** Forum: queue when replies >= this OR views >= minViews. */
+  minReplies: number;
+  minViews: number;
+  /** Reddit: queue when score >= this OR comments >= minComments. */
+  minScore: number;
+  minComments: number;
+  /** Max new candidates queued per ingestion run (highest engagement first). */
+  maxQueuedPerRun: number;
+}
+
+export function ingestGateThresholds(): IngestGateThresholds {
+  return {
+    minReplies: ingestThreshold("INGEST_MIN_REPLIES", 5),
+    minViews: ingestThreshold("INGEST_MIN_VIEWS", 1000),
+    minScore: ingestThreshold("INGEST_MIN_SCORE", 100),
+    minComments: ingestThreshold("INGEST_MIN_COMMENTS", 30),
+    maxQueuedPerRun: ingestThreshold("INGEST_MAX_QUEUED_PER_RUN", 30),
+  };
+}
