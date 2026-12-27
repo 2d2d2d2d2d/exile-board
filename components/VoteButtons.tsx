@@ -81,8 +81,9 @@ export function VoteButtons({
         onClick={() => void vote("support")}
         disabled={busy}
         aria-pressed={current.myVote === "support"}
+        title={communityBreakdownText(current) ?? undefined}
       >
-        ▲ Support · {current.supportCount.toLocaleString()}
+        ▲ Support · {current.displaySupportCount.toLocaleString()}
       </button>
       <button
         className={`btn vote-btn vote-btn-muted ${current.myVote === "oppose" ? "vote-active-muted" : ""}`}
